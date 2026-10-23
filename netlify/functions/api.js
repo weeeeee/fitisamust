@@ -325,7 +325,88 @@ db.exec(`
         FOREIGN KEY(thread_id) REFERENCES forum_threads(id) ON DELETE CASCADE,
         FOREIGN KEY(member_id) REFERENCES members(id)
     );
+
+    CREATE TABLE IF NOT EXISTS site_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS site_videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        video_url TEXT NOT NULL DEFAULT '#',
+        sort_order INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS site_blogs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tag TEXT NOT NULL DEFAULT 'Update',
+        title TEXT NOT NULL,
+        excerpt TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        author TEXT DEFAULT 'FIT IS A MUST Team',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
 `);
+
+// Seed default site settings, videos, and blogs if not already populated
+(function seedSiteContent() {
+    try {
+        const defaultSettings = {
+            admin_password_hash: bcrypt.hashSync(process.env.ADMIN_PASSWORD || 'Password123!', 10),
+            hero_heading_prefix: 'Unlock the Secrets in',
+            hero_heading_highlight: 'The Ultimate Guide',
+            hero_description: 'Everything you need to know, packed into one comprehensive eBook. Purchase now to unlock exclusive member-only access to community and bonus materials.',
+            social_twitter: '#',
+            social_youtube: '#',
+            social_instagram: '#',
+            social_discord: '#'
+        };
+
+        const insertSetting = db.prepare('INSERT OR IGNORE INTO site_settings (key, value) VALUES (?, ?)');
+        for (const [key, val] of Object.entries(defaultSettings)) {
+            insertSetting.run(key, val);
+        }
+
+        const videoCount = db.prepare('SELECT COUNT(*) as count FROM site_videos').get().count;
+        if (videoCount === 0) {
+            const insertVideo = db.prepare('INSERT INTO site_videos (title, description, video_url, sort_order) VALUES (?, ?, ?, ?)');
+            insertVideo.run('Placeholder Video Title 1', 'A brief description of what this video covers.', '#', 1);
+            insertVideo.run('Placeholder Video Title 2', 'A brief description of what this video covers.', '#', 2);
+            insertVideo.run('Placeholder Video Title 3', 'A brief description of what this video covers.', '#', 3);
+        }
+
+        const blogCount = db.prepare('SELECT COUNT(*) as count FROM site_blogs').get().count;
+        if (blogCount === 0) {
+            const insertBlog = db.prepare('INSERT INTO site_blogs (tag, title, excerpt, content, author) VALUES (?, ?, ?, ?, ?)');
+            insertBlog.run(
+                'Update',
+                'Placeholder Blog Title 1',
+                'A short excerpt from the blog post giving readers a taste of the content inside.',
+                'Welcome to our first update! Use the Site Editor tab to write and publish full articles, workout guides, and nutrition deep dives for your readers.',
+                'FIT IS A MUST Team'
+            );
+            insertBlog.run(
+                'Tutorial',
+                'Placeholder Blog Title 2',
+                'A short excerpt from the blog post giving readers a taste of the content inside.',
+                'Consistency in tracking your daily nutrition and macros is the foundation of sustainable progress. Here is how to make the most of your member dashboard and macro goals.',
+                'FIT IS A MUST Team'
+            );
+            insertBlog.run(
+                'News',
+                'Placeholder Blog Title 3',
+                'A short excerpt from the blog post giving readers a taste of the content inside.',
+                'Stay tuned for new community challenges, video breakdowns, and exclusive member resources coming soon to FIT IS A MUST.',
+                'FIT IS A MUST Team'
+            );
+        }
+    } catch (err) {
+        console.error('Error seeding default site content:', err.message);
+    }
+})();
 
 // Stripe Checkout Endpoint
 app.post('/api/create-checkout-session', async (req, res) => {
@@ -408,12 +489,12 @@ app.post('/api/login', (req, res) => {
         const user = stmt.get(email);
         
         if (!user) {
-            return res.status(401).json({ error: 'Invalid email or password.' });
+            return res.status(403).json({ error: 'Invalid email or password.' });
         }
         
         const isMatch = bcrypt.compareSync(password, user.password || '');
         if (!isMatch) {
-            return res.status(401).json({ error: 'Invalid email or password.' });
+            return res.status(403).json({ error: 'Invalid email or password.' });
         }
         
         if (user.requires_password_change) {
@@ -435,11 +516,11 @@ app.post('/api/force-password-change', (req, res) => {
 
     try {
         const user = db.prepare(`SELECT * FROM members WHERE email = ?`).get(email);
-        if (!user) return res.status(401).json({ error: 'Invalid credentials.' });
+        if (!user) return res.status(403).json({ error: 'Invalid credentials.' });
 
         const isMatch = bcrypt.compareSync(tempPassword, user.password || '');
         if (!isMatch || !user.requires_password_change) {
-            return res.status(401).json({ error: 'Invalid credentials or change not required.' });
+            return res.status(403).json({ error: 'Invalid credentials or change not required.' });
         }
 
         const salt = bcrypt.genSaltSync(10);
@@ -1094,18 +1175,18 @@ app.post('/api/forum/verify-access', (req, res) => {
 
     try {
         const member = db.prepare('SELECT id, name, email, forum_username, forum_password, is_moderator FROM members WHERE id = ?').get(memberId);
-        if (!member) return res.status(401).json({ error: 'Member account not found.' });
+        if (!member) return res.status(403).json({ error: 'Member account not found.' });
         if (!member.forum_username || !member.forum_password) {
             return res.status(403).json({ error: 'Forum credentials not configured. Please set them in Member Settings first.' });
         }
 
         if (member.forum_username.toLowerCase() !== forumUsername.toLowerCase()) {
-            return res.status(401).json({ error: 'Invalid Forum Username.' });
+            return res.status(403).json({ error: 'Invalid Forum Username.' });
         }
 
         const isMatch = bcrypt.compareSync(forumPassword, member.forum_password);
         if (!isMatch) {
-            return res.status(401).json({ error: 'Invalid Forum Password.' });
+            return res.status(403).json({ error: 'Invalid Forum Password.' });
         }
 
         res.json({
@@ -1259,6 +1340,241 @@ app.delete('/api/forum/replies/:id', (req, res) => {
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to delete reply.' });
+    }
+});
+
+// --- Site Content & Password-Protected Admin Editor Endpoints ---
+
+function verifyAdminPassword(password) {
+    if (!password) return false;
+    try {
+        if (process.env.ADMIN_PASSWORD && password === process.env.ADMIN_PASSWORD) {
+            return true;
+        }
+        const row = db.prepare("SELECT value FROM site_settings WHERE key = 'admin_password_hash'").get();
+        if (row && row.value && bcrypt.compareSync(password, row.value)) {
+            return true;
+        }
+        // Fallback: also allow any moderator's member password
+        const moderators = db.prepare("SELECT password FROM members WHERE is_moderator = 1").all();
+        for (const mod of moderators) {
+            if (mod.password && bcrypt.compareSync(password, mod.password)) {
+                return true;
+            }
+        }
+    } catch (err) {
+        console.error('Admin password verification error:', err.message);
+    }
+    return false;
+}
+
+// Public: Get all site content (settings, videos, blogs)
+app.get('/api/site-content', (req, res) => {
+    try {
+        const settingRows = db.prepare("SELECT key, value FROM site_settings WHERE key != 'admin_password_hash'").all();
+        const settings = {};
+        for (const r of settingRows) {
+            settings[r.key] = r.value;
+        }
+        const videos = db.prepare('SELECT * FROM site_videos ORDER BY sort_order ASC, id ASC').all();
+        const blogs = db.prepare('SELECT * FROM site_blogs ORDER BY created_at DESC, id DESC').all();
+        res.json({ settings, videos, blogs });
+    } catch (err) {
+        console.error('Error fetching site content:', err.message);
+        res.status(500).json({ error: 'Failed to fetch site content.' });
+    }
+});
+
+// Verify Master Admin Password
+app.post('/api/admin/verify', (req, res) => {
+    const { password } = req.body;
+    if (!password) {
+        return res.status(400).json({ error: 'Password is required.' });
+    }
+    if (verifyAdminPassword(password)) {
+        return res.json({ success: true, message: 'Admin access unlocked.' });
+    }
+    return res.status(403).json({ error: 'Invalid admin password.' });
+});
+
+// Change Master Admin Password
+app.post('/api/admin/change-password', (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+        return res.status(400).json({ error: 'Current password and new password are required.' });
+    }
+    if (newPassword.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    if (!verifyAdminPassword(currentPassword)) {
+        return res.status(403).json({ error: 'Current admin password is incorrect.' });
+    }
+    try {
+        const hash = bcrypt.hashSync(newPassword, 10);
+        db.prepare("INSERT OR REPLACE INTO site_settings (key, value) VALUES ('admin_password_hash', ?)").run(hash);
+        res.json({ success: true, message: 'Master admin password updated successfully!' });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to update admin password.' });
+    }
+});
+
+// Update Hero & Social Settings
+app.put('/api/admin/settings', (req, res) => {
+    const { adminPassword, settings } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    if (!settings || typeof settings !== 'object') {
+        return res.status(400).json({ error: 'Settings object is required.' });
+    }
+    try {
+        const allowedKeys = [
+            'hero_heading_prefix',
+            'hero_heading_highlight',
+            'hero_description',
+            'social_twitter',
+            'social_youtube',
+            'social_instagram',
+            'social_discord'
+        ];
+        const upsert = db.prepare('INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)');
+        for (const key of allowedKeys) {
+            if (settings[key] !== undefined) {
+                upsert.run(key, String(settings[key]).trim());
+            }
+        }
+        res.json({ success: true, message: 'Site settings updated successfully!' });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to update site settings.' });
+    }
+});
+
+// Add New Video
+app.post('/api/admin/videos', (req, res) => {
+    const { adminPassword, title, description, video_url, sort_order } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    if (!title || !description) {
+        return res.status(400).json({ error: 'Title and description are required.' });
+    }
+    try {
+        const stmt = db.prepare('INSERT INTO site_videos (title, description, video_url, sort_order) VALUES (?, ?, ?, ?)');
+        const result = stmt.run(title.trim(), description.trim(), (video_url || '#').trim(), Number(sort_order) || 0);
+        const video = db.prepare('SELECT * FROM site_videos WHERE id = ?').get(result.lastInsertRowid);
+        res.status(201).json({ success: true, message: 'Video added successfully!', video });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to add video.' });
+    }
+});
+
+// Update Existing Video
+app.put('/api/admin/videos/:id', (req, res) => {
+    const { id } = req.params;
+    const { adminPassword, title, description, video_url, sort_order } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    if (!title || !description) {
+        return res.status(400).json({ error: 'Title and description are required.' });
+    }
+    try {
+        db.prepare('UPDATE site_videos SET title = ?, description = ?, video_url = ?, sort_order = ? WHERE id = ?')
+            .run(title.trim(), description.trim(), (video_url || '#').trim(), Number(sort_order) || 0, id);
+        const video = db.prepare('SELECT * FROM site_videos WHERE id = ?').get(id);
+        res.json({ success: true, message: 'Video updated successfully!', video });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to update video.' });
+    }
+});
+
+// Delete Video
+app.delete('/api/admin/videos/:id', (req, res) => {
+    const { id } = req.params;
+    const { adminPassword } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    try {
+        db.prepare('DELETE FROM site_videos WHERE id = ?').run(id);
+        res.json({ success: true, message: 'Video deleted successfully!' });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to delete video.' });
+    }
+});
+
+// Add New Blog Post
+app.post('/api/admin/blogs', (req, res) => {
+    const { adminPassword, tag, title, excerpt, content, author } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    if (!title || !excerpt) {
+        return res.status(400).json({ error: 'Blog title and excerpt are required.' });
+    }
+    try {
+        const stmt = db.prepare('INSERT INTO site_blogs (tag, title, excerpt, content, author) VALUES (?, ?, ?, ?, ?)');
+        const result = stmt.run(
+            (tag || 'Update').trim(),
+            title.trim(),
+            excerpt.trim(),
+            (content || excerpt).trim(),
+            (author || 'FIT IS A MUST Team').trim()
+        );
+        const blog = db.prepare('SELECT * FROM site_blogs WHERE id = ?').get(result.lastInsertRowid);
+        res.status(201).json({ success: true, message: 'Blog post published!', blog });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to create blog post.' });
+    }
+});
+
+// Update Existing Blog Post
+app.put('/api/admin/blogs/:id', (req, res) => {
+    const { id } = req.params;
+    const { adminPassword, tag, title, excerpt, content, author } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    if (!title || !excerpt) {
+        return res.status(400).json({ error: 'Blog title and excerpt are required.' });
+    }
+    try {
+        db.prepare('UPDATE site_blogs SET tag = ?, title = ?, excerpt = ?, content = ?, author = ? WHERE id = ?')
+            .run(
+                (tag || 'Update').trim(),
+                title.trim(),
+                excerpt.trim(),
+                (content || excerpt).trim(),
+                (author || 'FIT IS A MUST Team').trim(),
+                id
+            );
+        const blog = db.prepare('SELECT * FROM site_blogs WHERE id = ?').get(id);
+        res.json({ success: true, message: 'Blog post updated!', blog });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to update blog post.' });
+    }
+});
+
+// Delete Blog Post
+app.delete('/api/admin/blogs/:id', (req, res) => {
+    const { id } = req.params;
+    const { adminPassword } = req.body;
+    if (!verifyAdminPassword(adminPassword)) {
+        return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
+    }
+    try {
+        db.prepare('DELETE FROM site_blogs WHERE id = ?').run(id);
+        res.json({ success: true, message: 'Blog post deleted!' });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ error: 'Failed to delete blog post.' });
     }
 });
 

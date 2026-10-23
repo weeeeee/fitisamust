@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>fitisamust | Site Editor</title>
+    <link rel="stylesheet" href="style.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;0,900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <style>
+        body {
+            padding-top: 100px;
+            background: #050811;
+            color: #f8fafc;
+            min-height: 100vh;
+        }
+
+        .editor-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .editor-title-group h1 {
+            font-size: 2.2rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, #60a5fa 0%, #a855f7 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin: 0 0 6px 0;
+        }
+
+        .editor-tabs {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 30px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .editor-tab {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #cbd5e1;
+            padding: 11px 22px;
+            border-radius: 30px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.92rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.25s ease;
+        }
+
+        .editor-tab:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+        }
+
+        .editor-tab.active {
+            background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+            border-color: transparent;
+            color: #fff;
+            box-shadow: 0 4px 18px rgba(59, 130, 246, 0.35);
+        }
+
+        .editor-panel {
+            display: none;
+        }
+
+        .editor-panel.active {
+            display: block;
+        }
+
+        .editor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1.25fr;
+            gap: 30px;
+            align-items: start;
+        }
+
+        .editor-card {
+            background: rgba(15, 23, 42, 0.75);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 28px;
+            backdrop-filter: blur(12px);
+        }
+
+        .editor-card h3 {
+            margin: 0 0 20px 0;
+            font-size: 1.25rem;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .input-group textarea,
+        .input-group select {
+            width: 100%;
+            padding: 14px;
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            color: #fff;
+            font-family: inherit;
+            font-size: 0.95rem;
+            transition: all 0.3s ease;
+        }
+
+        .input-group textarea:focus {
+            outline: none;
+            border-color: var(--accent-light);
+            box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
+        }
+
+        .item-list-card {
+            background: rgba(30, 41, 59, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            padding: 18px 20px;
+            margin-bottom: 14px;
+            transition: border-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .item-list-card:hover {
+            border-color: rgba(96, 165, 250, 0.35);
+        }
+
+        .item-actions {
+            display: flex;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+
+        .action-btn {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e2e8f0;
+            padding: 7px 13px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.82rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .action-btn:hover {
+            background: rgba(96, 165, 250, 0.18);
+            border-color: #60a5fa;
+            color: #fff;
+        }
+
+        .action-btn.delete:hover {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: #ef4444;
+            color: #f87171;
+        }
+
+        /* Password Gate Modal Overlay */
+        .gate-modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(5, 8, 17, 0.94);
+            backdrop-filter: blur(16px);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .gate-modal-box {
+            background: #111827;
+            border: 1px solid rgba(96, 165, 250, 0.35);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+            border-radius: 18px;
+            padding: 38px 34px;
+            max-width: 460px;
+            width: 100%;
+            text-align: center;
+        }
+
+        .gate-icon {
+            width: 72px;
+            height: 72px;
+            background: rgba(96, 165, 250, 0.12);
+            border: 2px solid #60a5fa;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 20px auto;
+            font-size: 1.8rem;
+            color: #60a5fa;
+        }
+
+        .status-toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            background: #10b981;
+            color: #052e16;
+            font-weight: 700;
+            padding: 14px 22px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            z-index: 9000;
+            display: none;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .video-thumb-preview {
+            width: 100%;
+            height: 160px;
+            background: #0a0f1d;
+            border: 1px dashed rgba(255,255,255,0.15);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 18px;
+            overflow: hidden;
+            color: #64748b;
+            font-size: 0.88rem;
+        }
+
+        .video-thumb-preview img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        @media (max-width: 900px) {
+            .editor-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="container nav-container">
+            <a href="index.html" class="logo"><img src="shield_logo.png" alt="Shield Logo" class="logo-img"><span class="logo-text-outline">FIT IS A</span> <span class="logo-text">M<span class="glow-underline">U</span>S<span class="glow-overline">T</span></span></a>
+            <button class="mobile-menu-btn" onclick="document.getElementById('nav-links').classList.toggle('active')">
+                <i class="fa-solid fa-bars"></i>
+            </button>
+            <ul class="nav-links" id="nav-links">
+                <li><a href="index.html#ebook">The Book</a></li>
+                <li><a href="index.html#videos">Videos</a></li>
+                <li><a href="index.html#blog">Blog</a></li>
+                <li><a href="forum.html">Forum</a></li>
+                <li><a href="admin.html" style="color: var(--accent-light);"><i class="fa-solid fa-pen-to-square"></i> Site Editor</a></li>
+                <li><a href="#" onclick="lockAdminEditor(event)" class="btn btn-outline btn-sm"><i class="fa-solid fa-lock"></i> Lock Editor</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Password Gate Overlay Modal -->
+    <div id="admin-gate-modal" class="gate-modal-overlay">
+        <div class="gate-modal-box">
+            <div class="gate-icon">
+                <i class="fa-solid fa-user-shield"></i>
+            </div>
+            <h2 style="margin: 0 0 10px 0; color: #fff;">Protected Site Editor</h2>
+            <p style="color: #94a3b8; font-size: 0.92rem; margin-bottom: 24px; line-height: 1.5;">
+                Enter the <strong>Master Admin Password</strong> to unlock the Site Editor and manage videos, blog posts, and site content.
+            </p>
+
+            <form id="admin-gate-form" onsubmit="handleAdminUnlock(event)">
+                <div class="input-group" style="margin-bottom: 18px;">
+                    <label for="gate-admin-password">Admin Password</label>
+                    <input type="password" id="gate-admin-password" required placeholder="Enter master admin password" autocomplete="current-password" />
+                </div>
+
+                <div id="admin-gate-error" style="display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; font-size: 0.88rem;"></div>
+
+                <button type="submit" id="admin-unlock-btn" class="btn btn-primary w-100">
+                    <i class="fa-solid fa-key"></i> Unlock Site Editor
+                </button>
+            </form>
+
+            <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <a href="index.html" style="color: #94a3b8; font-size: 0.88rem;">
+                    <i class="fa-solid fa-arrow-left"></i> Return to Home Page
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Editor Content -->
+    <div class="container" style="margin-top: 20px; margin-bottom: 80px;">
+        <div class="editor-header">
+            <div class="editor-title-group">
+                <h1><i class="fa-solid fa-pen-to-square"></i> Site Content Editor</h1>
+                <p style="color: #94a3b8; margin: 0; font-size: 0.95rem;">
+                    Add, edit, or remove YouTube videos, blog articles, hero text, and social links on fitisamust.com.
+                </p>
+            </div>
+            <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                <a href="index.html" class="btn btn-outline btn-sm">
+                    <i class="fa-solid fa-up-right-from-square"></i> View Live Site
+                </a>
+                <button onclick="lockAdminEditor(event)" class="btn btn-outline btn-sm" style="border-color: #f87171; color: #f87171;">
+                    <i class="fa-solid fa-lock"></i> Lock Session
+                </button>
+            </div>
+        </div>
+
+        <!-- Editor Navigation Tabs -->
+        <div class="editor-tabs">
+            <button class="editor-tab active" id="tab-btn-videos" onclick="switchEditorTab('videos')">
+                <i class="fa-brands fa-youtube" style="color: #ef4444;"></i> Videos Manager
+            </button>
+            <button class="editor-tab" id="tab-btn-blogs" onclick="switchEditorTab('blogs')">
+                <i class="fa-solid fa-newspaper" style="color: #38bdf8;"></i> Blog Posts Manager
+            </button>
+            <button class="editor-tab" id="tab-btn-settings" onclick="switchEditorTab('settings')">
+                <i class="fa-solid fa-sliders" style="color: #a855f7;"></i> Hero &amp; Social Links
+            </button>
+            <button class="editor-tab" id="tab-btn-security" onclick="switchEditorTab('security')">
+                <i class="fa-solid fa-shield-halved" style="color: #10b981;"></i> Admin Password
+            </button>
+        </div>
+
+        <!-- TAB 1: VIDEOS MANAGER -->
+        <div id="panel-videos" class="editor-panel active">
+            <div class="editor-grid">
+                <!-- Left: Add / Edit Video Form -->
+                <div class="editor-card">
+                    <h3 id="video-form-heading"><i class="fa-brands fa-youtube" style="color: #ef4444;"></i> Add New Video</h3>
+                    <form id="video-editor-form" onsubmit="handleSaveVideo(event)">
+                        <input type="hidden" id="edit-video-id" value="" />
+
+                        <div class="input-group">
+                            <label for="video-title">Video Title</label>
+                            <input type="text" id="video-title" required placeholder="e.g. Full Body Hypertrophy Breakdown" />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="video-url">YouTube Video URL or Link</label>
+                            <input type="text" id="video-url" required placeholder="https://www.youtube.com/watch?v=..." oninput="updateVideoPreview()" />
+                            <small style="color: #64748b; display: block; margin-top: 5px; font-size: 0.8rem;">
+                                Paste any YouTube link (watch, share, or shorts URL) or custom video link.
+                            </small>
+                        </div>
+
+                        <div class="video-thumb-preview" id="video-thumb-preview">
+                            <span><i class="fa-brands fa-youtube"></i> YouTube thumbnail preview will appear here</span>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="video-description">Short Description</label>
+                            <textarea id="video-description" rows="3" required placeholder="A brief description of what this video covers..."></textarea>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="video-order">Display Order (1 = First)</label>
+                            <input type="number" id="video-order" value="1" min="0" step="1" />
+                        </div>
+
+                        <div style="display: flex; gap: 10px;">
+                            <button type="submit" id="save-video-btn" class="btn btn-primary" style="flex: 1;">
+                                <i class="fa-solid fa-floppy-disk"></i> Save Video
+                            </button>
+                            <button type="button" id="cancel-video-btn" onclick="resetVideoForm()" class="btn btn-outline" style="display: none;">
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Right: Current Videos List -->
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-film" style="color: #60a5fa;"></i> Published Videos (<span id="video-count-badge">0</span>)</h3>
+                    <div id="admin-videos-list">
+                        <p style="color: #94a3b8; text-align: center; padding: 30px 0;">Loading videos...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: BLOG POSTS MANAGER -->
+        <div id="panel-blogs" class="editor-panel">
+            <div class="editor-grid">
+                <!-- Left: Write / Edit Blog Post Form -->
+                <div class="editor-card">
+                    <h3 id="blog-form-heading"><i class="fa-solid fa-pen-nib" style="color: #38bdf8;"></i> Write New Blog Post</h3>
+                    <form id="blog-editor-form" onsubmit="handleSaveBlog(event)">
+                        <input type="hidden" id="edit-blog-id" value="" />
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+                            <div class="input-group">
+                                <label for="blog-tag">Category Tag</label>
+                                <input type="text" id="blog-tag" list="blog-tag-suggestions" required placeholder="e.g. Update, Tutorial, Nutrition" value="Update" />
+                                <datalist id="blog-tag-suggestions">
+                                    <option value="Update"></option>
+                                    <option value="Tutorial"></option>
+                                    <option value="News"></option>
+                                    <option value="Nutrition"></option>
+                                    <option value="Training"></option>
+                                    <option value="Mindset"></option>
+                                </datalist>
+                            </div>
+                            <div class="input-group">
+                                <label for="blog-author">Author</label>
+                                <input type="text" id="blog-author" placeholder="FIT IS A MUST Team" value="FIT IS A MUST Team" />
+                            </div>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="blog-title">Blog Title</label>
+                            <input type="text" id="blog-title" required placeholder="e.g. 5 Macronutrient Mistakes Slowing Your Cut" />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="blog-excerpt">Card Excerpt (Short Preview)</label>
+                            <textarea id="blog-excerpt" rows="2" required placeholder="A short 1-2 sentence teaser shown on the homepage blog card..."></textarea>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="blog-content">Full Blog Post Content</label>
+                            <textarea id="blog-content" rows="8" required placeholder="Write the full blog post here. Paragraphs and line breaks are automatically formatted when readers click 'Read Post'..."></textarea>
+                        </div>
+
+                        <div style="display: flex; gap: 10px;">
+                            <button type="submit" id="save-blog-btn" class="btn btn-primary" style="flex: 1;">
+                                <i class="fa-solid fa-paper-plane"></i> Publish Blog Post
+                            </button>
+                            <button type="button" id="cancel-blog-btn" onclick="resetBlogForm()" class="btn btn-outline" style="display: none;">
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Right: Current Blog Posts List -->
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-book-open" style="color: #60a5fa;"></i> Published Blog Posts (<span id="blog-count-badge">0</span>)</h3>
+                    <div id="admin-blogs-list">
+                        <p style="color: #94a3b8; text-align: center; padding: 30px 0;">Loading blog posts...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: HERO & SOCIAL LINKS -->
+        <div id="panel-settings" class="editor-panel">
+            <div class="editor-grid">
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-wand-magic-sparkles" style="color: #a855f7;"></i> Hero Section Text</h3>
+                    <form id="settings-editor-form" onsubmit="handleSaveSettings(event)">
+                        <div class="input-group">
+                            <label for="setting-hero-prefix">Hero Headline (Main Text)</label>
+                            <input type="text" id="setting-hero-prefix" required placeholder="Unlock the Secrets in" />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="setting-hero-highlight">Hero Headline (Highlighted Blue Text)</label>
+                            <input type="text" id="setting-hero-highlight" required placeholder="The Ultimate Guide" />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="setting-hero-desc">Hero Subtitle / Description</label>
+                            <textarea id="setting-hero-desc" rows="4" required placeholder="Everything you need to know, packed into one comprehensive eBook..."></textarea>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-floppy-disk"></i> Save Hero Text
+                        </button>
+                    </form>
+                </div>
+
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-share-nodes" style="color: #38bdf8;"></i> Social Media Links</h3>
+                    <form onsubmit="handleSaveSettings(event)">
+                        <div class="input-group">
+                            <label for="setting-social-twitter"><i class="fa-brands fa-x-twitter"></i> Twitter / X URL</label>
+                            <input type="text" id="setting-social-twitter" placeholder="https://x.com/..." />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="setting-social-youtube"><i class="fa-brands fa-youtube"></i> YouTube Channel URL</label>
+                            <input type="text" id="setting-social-youtube" placeholder="https://youtube.com/@..." />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="setting-social-instagram"><i class="fa-brands fa-instagram"></i> Instagram URL</label>
+                            <input type="text" id="setting-social-instagram" placeholder="https://instagram.com/..." />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="setting-social-discord"><i class="fa-brands fa-discord"></i> Discord Invite URL</label>
+                            <input type="text" id="setting-social-discord" placeholder="https://discord.gg/..." />
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-floppy-disk"></i> Save Social Links
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: SECURITY / CHANGE PASSWORD -->
+        <div id="panel-security" class="editor-panel">
+            <div class="editor-card" style="max-width: 540px; margin: 0 auto;">
+                <h3><i class="fa-solid fa-shield-halved" style="color: #10b981;"></i> Update Master Admin Password</h3>
+                <p style="color: #94a3b8; font-size: 0.9rem; margin-bottom: 20px;">
+                    Change the password required to unlock this Site Editor tab.
+                </p>
+                <form id="change-admin-pwd-form" onsubmit="handleChangeAdminPassword(event)">
+                    <div class="input-group">
+                        <label for="current-admin-pwd">Current Admin Password</label>
+                        <input type="password" id="current-admin-pwd" required placeholder="Enter current admin password" />
+                    </div>
+                    <div class="input-group">
+                        <label for="new-admin-pwd">New Admin Password</label>
+                        <input type="password" id="new-admin-pwd" required minlength="6" placeholder="At least 6 characters" />
+                    </div>
+                    <div class="input-group">
+                        <label for="confirm-admin-pwd">Confirm New Admin Password</label>
+                        <input type="password" id="confirm-admin-pwd" required minlength="6" placeholder="Re-enter new password" />
+                    </div>
+                    <div id="pwd-change-msg" style="display: none; margin-bottom: 15px; padding: 10px 14px; border-radius: 8px; font-size: 0.88rem;"></div>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="fa-solid fa-key"></i> Update Admin Password
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Blog Reader Preview Modal -->
+    <div id="blog-preview-modal" class="modal">
+        <div class="modal-content login-box" style="max-width: 680px; max-height: 85vh; overflow-y: auto; text-align: left;">
+            <span class="close-btn" onclick="closeBlogPreviewModal()">&times;</span>
+            <span id="preview-blog-tag" class="tag">Update</span>
+            <h2 id="preview-blog-title" style="text-align: left; font-size: 1.8rem; margin-bottom: 8px; color: #fff;"></h2>
+            <p id="preview-blog-meta" style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 22px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px;"></p>
+            <div id="preview-blog-body" style="color: #e2e8f0; line-height: 1.8; font-size: 1rem; white-space: pre-wrap;"></div>
+        </div>
+    </div>
+
+    <div id="status-toast" class="status-toast">
+        <i class="fa-solid fa-circle-check"></i>
+        <span id="status-toast-text">Saved successfully!</span>
+    </div>
+
+    <script src="admin.js"></script>
+</body>
+</html>

@@ -26,6 +26,7 @@
                 <li><a href="#blog">Blog</a></li>
                 <li><a href="forum.html">Forum</a></li>
                 <li><a href="#socials">Socials</a></li>
+                <li><a href="admin.html"><i class="fa-solid fa-pen-to-square"></i> Site Editor</a></li>
                 <li><a href="#login" class="btn btn-outline btn-sm">Member Login</a></li>
             </ul>
         </div>
@@ -35,8 +36,8 @@
     <header id="ebook" class="hero ebook-hero">
         <div class="container ebook-container">
             <div class="hero-content">
-                <h1>Unlock the Secrets in <span>The Ultimate Guide</span></h1>
-                <p>Everything you need to know, packed into one comprehensive eBook. Purchase now to unlock exclusive member-only access to community and bonus materials.</p>
+                <h1 id="hero-heading">Unlock the Secrets in <span>The Ultimate Guide</span></h1>
+                <p id="hero-description">Everything you need to know, packed into one comprehensive eBook. Purchase now to unlock exclusive member-only access to community and bonus materials.</p>
                 <div style="display: flex; gap: 16px; flex-wrap: wrap;">
                     <a href="#" class="btn btn-primary" id="buy-btn">
                         <i class="fa-solid fa-cart-shopping"></i> Purchase eBook
@@ -85,7 +86,7 @@
             <h2>Latest Videos</h2>
             <p class="section-subtitle">Watch the latest tutorials and updates directly from YouTube.</p>
             
-            <div class="grid-3">
+            <div class="grid-3" id="videos-grid">
                 <!-- Video 1 -->
                 <div class="card video-card">
                     <div class="video-placeholder">
@@ -131,7 +132,7 @@
             <h2>Recent Blog Posts</h2>
             <p class="section-subtitle">Insights, updates, and deep dives.</p>
             
-            <div class="grid-3">
+            <div class="grid-3" id="blog-grid">
                 <!-- Blog 1 -->
                 <div class="card blog-card">
                     <div class="card-body">
@@ -171,10 +172,10 @@
             <h2>Connect With Us</h2>
             <p class="section-subtitle">Join the community on your favorite platforms.</p>
             <div class="social-grid">
-                <a href="#" class="social-btn"><i class="fa-brands fa-x-twitter"></i> Twitter</a>
-                <a href="#" class="social-btn"><i class="fa-brands fa-youtube"></i> YouTube</a>
-                <a href="#" class="social-btn"><i class="fa-brands fa-instagram"></i> Instagram</a>
-                <a href="#" class="social-btn"><i class="fa-brands fa-discord"></i> Discord</a>
+                <a href="#" id="social-link-twitter" class="social-btn"><i class="fa-brands fa-x-twitter"></i> Twitter</a>
+                <a href="#" id="social-link-youtube" class="social-btn"><i class="fa-brands fa-youtube"></i> YouTube</a>
+                <a href="#" id="social-link-instagram" class="social-btn"><i class="fa-brands fa-instagram"></i> Instagram</a>
+                <a href="#" id="social-link-discord" class="social-btn"><i class="fa-brands fa-discord"></i> Discord</a>
             </div>
         </div>
     </section>
@@ -188,12 +189,33 @@
                     <span style="color: var(--accent-light); font-size: 0.95rem; margin-right: 15px;">
                         <i class="fa-solid fa-shield-halved"></i> 100% Secure & Encrypted
                     </span>
+                    <a href="admin.html">Site Editor</a>
                     <a href="privacy.html">Privacy Policy</a>
                     <a href="terms.html">Terms of Service</a>
                 </div>
             </div>
         </div>
     </footer>
+
+    <!-- Blog Reader Modal -->
+    <div id="blog-reader-modal" class="modal">
+        <div class="modal-content login-box" style="max-width: 700px; max-height: 85vh; overflow-y: auto; text-align: left;">
+            <span class="close-btn" onclick="closeBlogReaderModal()">&times;</span>
+            <span id="reader-blog-tag" class="tag">Update</span>
+            <h2 id="reader-blog-title" style="text-align: left; font-size: 1.85rem; margin-bottom: 8px; color: #fff;"></h2>
+            <p id="reader-blog-meta" style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 22px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;"></p>
+            <div id="reader-blog-content" style="color: var(--text-main); line-height: 1.8; font-size: 1rem; white-space: pre-wrap;"></div>
+        </div>
+    </div>
+
+    <!-- Video Player Modal -->
+    <div id="video-player-modal" class="modal">
+        <div class="modal-content login-box" style="max-width: 800px; padding: 24px;">
+            <span class="close-btn" onclick="closeVideoPlayerModal()">&times;</span>
+            <h3 id="player-video-title" style="margin-bottom: 16px; color: #fff; padding-right: 30px;"></h3>
+            <div id="player-video-frame-wrapper" style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 12px; background: #000;"></div>
+        </div>
+    </div>
 
 
     <!-- Forgot Password Modal -->
@@ -478,6 +500,172 @@
                 }
             });
         }
+
+        // --- Dynamic Site Content Loader (Videos, Blogs, Hero, Socials) ---
+        let loadedBlogs = [];
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function extractYouTubeId(url) {
+            if (!url || url === '#') return null;
+            const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i;
+            const match = String(url).match(regExp);
+            return match ? match[1] : null;
+        }
+
+        function openVideoPlayerModal(ytId, title) {
+            const modal = document.getElementById('video-player-modal');
+            const titleEl = document.getElementById('player-video-title');
+            const wrapper = document.getElementById('player-video-frame-wrapper');
+            if (!modal || !wrapper) return;
+            titleEl.textContent = title || 'Watch Video';
+            wrapper.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(ytId)}?autoplay=1" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+            modal.style.display = 'flex';
+        }
+
+        function closeVideoPlayerModal() {
+            const modal = document.getElementById('video-player-modal');
+            const wrapper = document.getElementById('player-video-frame-wrapper');
+            if (wrapper) wrapper.innerHTML = '';
+            if (modal) modal.style.display = 'none';
+        }
+
+        function openBlogReaderModal(blogId) {
+            const blog = loadedBlogs.find(b => Number(b.id) === Number(blogId));
+            if (!blog) return;
+            const modal = document.getElementById('blog-reader-modal');
+            document.getElementById('reader-blog-tag').textContent = blog.tag || 'Update';
+            document.getElementById('reader-blog-title').textContent = blog.title;
+            const dateStr = blog.created_at
+                ? new Date(blog.created_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
+                : '';
+            document.getElementById('reader-blog-meta').textContent = `By ${blog.author || 'FIT IS A MUST Team'}${dateStr ? ' • ' + dateStr : ''}`;
+            document.getElementById('reader-blog-content').textContent = blog.content || blog.excerpt;
+            modal.style.display = 'flex';
+        }
+
+        function closeBlogReaderModal() {
+            const modal = document.getElementById('blog-reader-modal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        window.addEventListener('click', (e) => {
+            if (e.target === document.getElementById('blog-reader-modal')) closeBlogReaderModal();
+            if (e.target === document.getElementById('video-player-modal')) closeVideoPlayerModal();
+        });
+
+        function applySiteContent(data) {
+            if (!data) return;
+
+            // 1. Hero & Social Settings
+            if (data.settings) {
+                const s = data.settings;
+                const heroHeading = document.getElementById('hero-heading');
+                const heroDesc = document.getElementById('hero-description');
+                if (heroHeading && (s.hero_heading_prefix || s.hero_heading_highlight)) {
+                    heroHeading.innerHTML = `${escapeHtml(s.hero_heading_prefix || '')} <span>${escapeHtml(s.hero_heading_highlight || '')}</span>`;
+                }
+                if (heroDesc && s.hero_description) {
+                    heroDesc.textContent = s.hero_description;
+                }
+
+                const socialMap = {
+                    'social-link-twitter': s.social_twitter,
+                    'social-link-youtube': s.social_youtube,
+                    'social-link-instagram': s.social_instagram,
+                    'social-link-discord': s.social_discord
+                };
+                for (const [id, url] of Object.entries(socialMap)) {
+                    const el = document.getElementById(id);
+                    if (el && url) {
+                        el.href = url;
+                        if (url !== '#') {
+                            el.target = '_blank';
+                            el.rel = 'noopener noreferrer';
+                        }
+                    }
+                }
+            }
+
+            // 2. Videos Section
+            if (Array.isArray(data.videos)) {
+                const videosGrid = document.getElementById('videos-grid');
+                if (videosGrid) {
+                    videosGrid.innerHTML = data.videos.map(v => {
+                        const ytId = extractYouTubeId(v.video_url);
+                        const thumbHtml = ytId
+                            ? `<div class="video-placeholder" onclick="openVideoPlayerModal('${ytId}', '${escapeHtml(v.title).replace(/'/g, "\\'")}')" style="cursor:pointer; position:relative; background: url('https://img.youtube.com/vi/${ytId}/hqdefault.jpg') center/cover no-repeat;">
+                                   <div style="background: rgba(0,0,0,0.45); width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;">
+                                       <i class="fa-brands fa-youtube" style="color: #ef4444; font-size: 3.5rem; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.7));"></i>
+                                   </div>
+                               </div>`
+                            : `<div class="video-placeholder">
+                                   <i class="fa-brands fa-youtube"></i>
+                               </div>`;
+
+                        const actionBtnHtml = ytId
+                            ? `<button type="button" onclick="openVideoPlayerModal('${ytId}', '${escapeHtml(v.title).replace(/'/g, "\\'")}')" class="btn btn-outline btn-sm">Watch Now</button>`
+                            : `<a href="${escapeHtml(v.video_url || '#')}" ${v.video_url && v.video_url !== '#' ? 'target="_blank" rel="noopener noreferrer"' : ''} class="btn btn-outline btn-sm">Watch Now</a>`;
+
+                        return `
+                            <div class="card video-card">
+                                ${thumbHtml}
+                                <div class="card-body">
+                                    <h3>${escapeHtml(v.title)}</h3>
+                                    <p>${escapeHtml(v.description)}</p>
+                                    ${actionBtnHtml}
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // 3. Blog Posts Section
+            if (Array.isArray(data.blogs)) {
+                loadedBlogs = data.blogs;
+                const blogGrid = document.getElementById('blog-grid');
+                if (blogGrid) {
+                    blogGrid.innerHTML = data.blogs.map(b => `
+                        <div class="card blog-card">
+                            <div class="card-body">
+                                <span class="tag">${escapeHtml(b.tag || 'Update')}</span>
+                                <h3>${escapeHtml(b.title)}</h3>
+                                <p>${escapeHtml(b.excerpt)}</p>
+                                <a href="#" onclick="event.preventDefault(); openBlogReaderModal(${Number(b.id)})" class="read-more">Read Post &rarr;</a>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+        }
+
+        (async function initDynamicSiteContent() {
+            // Apply cached content immediately if available
+            try {
+                const cached = localStorage.getItem('fitisamust_site_content_cache');
+                if (cached) applySiteContent(JSON.parse(cached));
+            } catch (e) {}
+
+            // Fetch fresh content from server
+            try {
+                const res = await fetch(getApiUrl('/api/site-content'));
+                if (res.ok) {
+                    const data = await res.json();
+                    applySiteContent(data);
+                    localStorage.setItem('fitisamust_site_content_cache', JSON.stringify(data));
+                }
+            } catch (e) {
+                // Keep cached / default HTML if server is offline
+            }
+        })();
     </script>
 </body>
 </html>
