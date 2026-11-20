@@ -19,7 +19,7 @@ app.use(express.static(__dirname));
 // CORS Middleware
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Admin-Password');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
         return res.sendStatus(200);
@@ -1320,6 +1320,27 @@ app.delete('/api/forum/replies/:id', (req, res) => {
 
 // --- Site Content & Password-Protected Admin Editor Endpoints ---
 
+function getPublicSiteContentFromDb() {
+    const settingRows = db.prepare("SELECT key, value FROM site_settings WHERE key != 'admin_password_hash'").all();
+    const settings = {};
+    for (const r of settingRows) {
+        settings[r.key] = r.value;
+    }
+    const videos = db.prepare('SELECT * FROM site_videos ORDER BY sort_order ASC, id ASC').all();
+    const blogs = db.prepare('SELECT * FROM site_blogs ORDER BY id DESC').all();
+    return { updated_at: Date.now(), settings, videos, blogs };
+}
+
+function getRequestAdminPassword(req) {
+    return (req.body && req.body.adminPassword) || req.headers['x-admin-password'] || '';
+}
+
+function setNoCacheHeaders(res) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+}
+
 function verifyAdminPassword(password) {
     if (!password) return false;
     try {
@@ -1345,15 +1366,9 @@ function verifyAdminPassword(password) {
 
 // Public: Get all site content (settings, videos, blogs)
 app.get('/api/site-content', (req, res) => {
+    setNoCacheHeaders(res);
     try {
-        const settingRows = db.prepare("SELECT key, value FROM site_settings WHERE key != 'admin_password_hash'").all();
-        const settings = {};
-        for (const r of settingRows) {
-            settings[r.key] = r.value;
-        }
-        const videos = db.prepare('SELECT * FROM site_videos ORDER BY sort_order ASC, id ASC').all();
-        const blogs = db.prepare('SELECT * FROM site_blogs ORDER BY created_at DESC, id DESC').all();
-        res.json({ settings, videos, blogs });
+        res.json(getPublicSiteContentFromDb());
     } catch (err) {
         console.error('Error fetching site content:', err.message);
         res.status(500).json({ error: 'Failed to fetch site content.' });
@@ -1362,7 +1377,8 @@ app.get('/api/site-content', (req, res) => {
 
 // Verify Master Admin Password
 app.post('/api/admin/verify', (req, res) => {
-    const { password } = req.body;
+    setNoCacheHeaders(res);
+    const { password } = req.body || {};
     if (!password) {
         return res.status(400).json({ error: 'Password is required.' });
     }
@@ -1374,7 +1390,8 @@ app.post('/api/admin/verify', (req, res) => {
 
 // Change Master Admin Password
 app.post('/api/admin/change-password', (req, res) => {
-    const { currentPassword, newPassword } = req.body;
+    setNoCacheHeaders(res);
+    const { currentPassword, newPassword } = req.body || {};
     if (!currentPassword || !newPassword) {
         return res.status(400).json({ error: 'Current password and new password are required.' });
     }
@@ -1396,7 +1413,9 @@ app.post('/api/admin/change-password', (req, res) => {
 
 // Update Hero & Social Settings
 app.put('/api/admin/settings', (req, res) => {
-    const { adminPassword, settings } = req.body;
+    setNoCacheHeaders(res);
+    const { settings } = req.body || {};
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
@@ -1419,7 +1438,11 @@ app.put('/api/admin/settings', (req, res) => {
                 upsert.run(key, String(settings[key]).trim());
             }
         }
-        res.json({ success: true, message: 'Site settings updated successfully!' });
+        res.json({
+            success: true,
+            message: 'Site settings updated successfully!',
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to update site settings.' });
@@ -1428,7 +1451,9 @@ app.put('/api/admin/settings', (req, res) => {
 
 // Add New Video
 app.post('/api/admin/videos', (req, res) => {
-    const { adminPassword, title, description, video_url, sort_order } = req.body;
+    setNoCacheHeaders(res);
+    const { title, description, video_url, sort_order } = req.body || {};
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
@@ -1439,7 +1464,12 @@ app.post('/api/admin/videos', (req, res) => {
         const stmt = db.prepare('INSERT INTO site_videos (title, description, video_url, sort_order) VALUES (?, ?, ?, ?)');
         const result = stmt.run(title.trim(), description.trim(), (video_url || '#').trim(), Number(sort_order) || 0);
         const video = db.prepare('SELECT * FROM site_videos WHERE id = ?').get(result.lastInsertRowid);
-        res.status(201).json({ success: true, message: 'Video added successfully!', video });
+        res.status(201).json({
+            success: true,
+            message: 'Video added successfully!',
+            video,
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to add video.' });
@@ -1448,8 +1478,10 @@ app.post('/api/admin/videos', (req, res) => {
 
 // Update Existing Video
 app.put('/api/admin/videos/:id', (req, res) => {
+    setNoCacheHeaders(res);
     const { id } = req.params;
-    const { adminPassword, title, description, video_url, sort_order } = req.body;
+    const { title, description, video_url, sort_order } = req.body || {};
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
@@ -1457,10 +1489,18 @@ app.put('/api/admin/videos/:id', (req, res) => {
         return res.status(400).json({ error: 'Title and description are required.' });
     }
     try {
-        db.prepare('UPDATE site_videos SET title = ?, description = ?, video_url = ?, sort_order = ? WHERE id = ?')
+        const result = db.prepare('UPDATE site_videos SET title = ?, description = ?, video_url = ?, sort_order = ? WHERE id = ?')
             .run(title.trim(), description.trim(), (video_url || '#').trim(), Number(sort_order) || 0, id);
+        if (result.changes === 0) {
+            return res.status(404).json({ error: 'Video not found.' });
+        }
         const video = db.prepare('SELECT * FROM site_videos WHERE id = ?').get(id);
-        res.json({ success: true, message: 'Video updated successfully!', video });
+        res.json({
+            success: true,
+            message: 'Video updated successfully!',
+            video,
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to update video.' });
@@ -1469,14 +1509,19 @@ app.put('/api/admin/videos/:id', (req, res) => {
 
 // Delete Video
 app.delete('/api/admin/videos/:id', (req, res) => {
+    setNoCacheHeaders(res);
     const { id } = req.params;
-    const { adminPassword } = req.body;
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
     try {
         db.prepare('DELETE FROM site_videos WHERE id = ?').run(id);
-        res.json({ success: true, message: 'Video deleted successfully!' });
+        res.json({
+            success: true,
+            message: 'Video deleted successfully!',
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to delete video.' });
@@ -1485,7 +1530,9 @@ app.delete('/api/admin/videos/:id', (req, res) => {
 
 // Add New Blog Post
 app.post('/api/admin/blogs', (req, res) => {
-    const { adminPassword, tag, title, excerpt, content, author } = req.body;
+    setNoCacheHeaders(res);
+    const { tag, title, excerpt, content, author } = req.body || {};
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
@@ -1502,7 +1549,12 @@ app.post('/api/admin/blogs', (req, res) => {
             (author || 'FIT IS A MUST Team').trim()
         );
         const blog = db.prepare('SELECT * FROM site_blogs WHERE id = ?').get(result.lastInsertRowid);
-        res.status(201).json({ success: true, message: 'Blog post published!', blog });
+        res.status(201).json({
+            success: true,
+            message: 'Blog post published!',
+            blog,
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to create blog post.' });
@@ -1511,8 +1563,10 @@ app.post('/api/admin/blogs', (req, res) => {
 
 // Update Existing Blog Post
 app.put('/api/admin/blogs/:id', (req, res) => {
+    setNoCacheHeaders(res);
     const { id } = req.params;
-    const { adminPassword, tag, title, excerpt, content, author } = req.body;
+    const { tag, title, excerpt, content, author } = req.body || {};
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
@@ -1520,7 +1574,7 @@ app.put('/api/admin/blogs/:id', (req, res) => {
         return res.status(400).json({ error: 'Blog title and excerpt are required.' });
     }
     try {
-        db.prepare('UPDATE site_blogs SET tag = ?, title = ?, excerpt = ?, content = ?, author = ? WHERE id = ?')
+        const result = db.prepare('UPDATE site_blogs SET tag = ?, title = ?, excerpt = ?, content = ?, author = ? WHERE id = ?')
             .run(
                 (tag || 'Update').trim(),
                 title.trim(),
@@ -1529,8 +1583,16 @@ app.put('/api/admin/blogs/:id', (req, res) => {
                 (author || 'FIT IS A MUST Team').trim(),
                 id
             );
+        if (result.changes === 0) {
+            return res.status(404).json({ error: 'Blog post not found.' });
+        }
         const blog = db.prepare('SELECT * FROM site_blogs WHERE id = ?').get(id);
-        res.json({ success: true, message: 'Blog post updated!', blog });
+        res.json({
+            success: true,
+            message: 'Blog post updated!',
+            blog,
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to update blog post.' });
@@ -1539,14 +1601,19 @@ app.put('/api/admin/blogs/:id', (req, res) => {
 
 // Delete Blog Post
 app.delete('/api/admin/blogs/:id', (req, res) => {
+    setNoCacheHeaders(res);
     const { id } = req.params;
-    const { adminPassword } = req.body;
+    const adminPassword = getRequestAdminPassword(req);
     if (!verifyAdminPassword(adminPassword)) {
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password.' });
     }
     try {
         db.prepare('DELETE FROM site_blogs WHERE id = ?').run(id);
-        res.json({ success: true, message: 'Blog post deleted!' });
+        res.json({
+            success: true,
+            message: 'Blog post deleted!',
+            siteContent: getPublicSiteContentFromDb()
+        });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Failed to delete blog post.' });

@@ -224,6 +224,17 @@
             display: none;
             align-items: center;
             gap: 10px;
+            max-width: min(460px, calc(100vw - 48px));
+        }
+
+        .status-toast.error {
+            background: #ef4444;
+            color: #ffffff;
+        }
+
+        .status-toast.warning {
+            background: #f59e0b;
+            color: #1c1917;
         }
 
         .video-thumb-preview {
