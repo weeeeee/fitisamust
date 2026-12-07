@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>fitisamust | Demo Checkout</title>
+    <link rel="stylesheet" href="style.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,700;0,900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <style>
+        .wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .box { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); padding: 36px; border-radius: 12px; max-width: 460px; width: 100%; }
+        .demo-banner { background: rgba(245,158,11,0.15); border: 1px solid rgba(245,158,11,0.5); color: #fbbf24; padding: 12px 14px; border-radius: 8px; font-size: 0.85rem; margin-bottom: 22px; line-height: 1.5; }
+        .line { display: flex; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 20px; }
+        .field { margin-bottom: 16px; }
+        .field label { display: block; margin-bottom: 6px; font-size: 0.9rem; color: var(--text-muted); }
+        .field input { width: 100%; padding: 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.25); color: #fff; font: inherit; box-sizing: border-box; }
+        #err { color: #ef4444; font-size: 0.9rem; margin-bottom: 12px; display: none; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="box">
+            <div class="demo-banner"><i class="fa-solid fa-flask"></i> <strong>Demo checkout.</strong> Stripe isn't connected yet, so no card is charged. This page simulates a successful payment so you can test the member-access flow. It is never shown on the live site.</div>
+            <h2 style="margin-top:0;">Checkout</h2>
+            <div class="line"><span>FIT IS A MUST &ndash; The Ultimate Guide<br><small style="color:var(--text-muted)">eBook + lifetime member access</small></span><strong>$29.99</strong></div>
+            <form id="mock-form">
+                <div class="field"><label for="name">Full name</label><input id="name" required autocomplete="name"></div>
+                <div class="field"><label for="email">Email</label><input id="email" type="email" required autocomplete="email"></div>
+                <div id="err"></div>
+                <button type="submit" class="btn btn-primary w-100" id="pay-btn" style="width:100%;">Simulate payment</button>
+            </form>
+            <div style="margin-top:16px;text-align:center;"><a href="cancel.html" style="color:var(--accent-light);font-size:0.9rem;">Cancel</a></div>
+        </div>
+    </div>
+    <script>
+        document.getElementById('mock-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('pay-btn');
+            const err = document.getElementById('err');
+            err.style.display = 'none';
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+            try {
+                const res = await fetch('/api/mock-checkout/complete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: document.getElementById('name').value, email: document.getElementById('email').value })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Demo checkout failed');
+                window.location.href = data.redirectUrl;
+            } catch (ex) {
+                err.textContent = ex.message;
+                err.style.display = 'block';
+                btn.disabled = false;
+                btn.textContent = 'Simulate payment';
+            }
+        });
+    </script>
+</body>
+</html>

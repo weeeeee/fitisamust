@@ -44,14 +44,75 @@
 <body>
     <div class="status-container">
         <div class="status-box">
-            <i class="fa-solid fa-circle-check status-icon"></i>
-            <h1 class="status-title">Payment Successful!</h1>
-            <p class="status-text">Thank you for purchasing The Ultimate Guide. Your payment has been securely processed.</p>
-            <p class="status-text" style="color: var(--accent-light); font-weight: bold;">
-                Please check your email shortly. We've sent your temporary member password and instructions on how to log in.
-            </p>
-            <a href="index.html" class="btn btn-primary">Return to Home</a>
+            <div id="state-verifying">
+                <i class="fa-solid fa-spinner fa-spin status-icon" style="color: var(--accent-light);"></i>
+                <h1 class="status-title">Confirming your payment&hellip;</h1>
+                <p class="status-text">Hang tight while we verify your purchase and unlock your member access.</p>
+            </div>
+
+            <div id="state-new" hidden>
+                <i class="fa-solid fa-circle-check status-icon"></i>
+                <h1 class="status-title">You're in!</h1>
+                <p class="status-text">Thank you for purchasing The Ultimate Guide. Your member account for <strong id="new-email"></strong> is ready, with full access to the member portal, forum and bonus materials.</p>
+                <a href="#" id="setup-link" class="btn btn-primary" hidden>Create your password</a>
+                <p class="status-text" id="new-email-note" style="margin-top: 20px; font-size: 0.9rem;">We've also emailed you a temporary password, so you can log in from the home page any time.</p>
+            </div>
+
+            <div id="state-existing" hidden>
+                <i class="fa-solid fa-circle-check status-icon"></i>
+                <h1 class="status-title">Payment Successful!</h1>
+                <p class="status-text">Thanks for your purchase. Your member access for <strong id="existing-email"></strong> is active &mdash; log in from the home page with your existing password.</p>
+                <a href="index.html" class="btn btn-primary">Go to Login</a>
+            </div>
+
+            <div id="state-pending" hidden>
+                <i class="fa-solid fa-clock status-icon" style="color: #f59e0b;"></i>
+                <h1 class="status-title">Payment processing</h1>
+                <p class="status-text">Your payment hasn't finished processing yet. As soon as it does, we'll email your login details. You can refresh this page in a minute to check again.</p>
+                <a href="index.html" class="btn btn-primary">Return to Home</a>
+            </div>
+
+            <div id="state-error" hidden>
+                <i class="fa-solid fa-circle-exclamation status-icon" style="color: #ef4444;"></i>
+                <h1 class="status-title">We couldn't confirm your payment</h1>
+                <p class="status-text" id="error-text">If you were charged, don't worry &mdash; your access will be set up and your login details emailed to you. Contact support if you don't hear from us shortly.</p>
+                <a href="index.html" class="btn btn-primary">Return to Home</a>
+            </div>
         </div>
     </div>
+    <script>
+        (function () {
+            const show = (id) => {
+                document.querySelectorAll('.status-box > div').forEach((el) => { el.hidden = el.id !== id; });
+            };
+            const sessionId = new URLSearchParams(window.location.search).get('session_id');
+            if (!sessionId) {
+                show('state-error');
+                return;
+            }
+            fetch('/api/checkout-session/' + encodeURIComponent(sessionId), { cache: 'no-store' })
+                .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+                .then(({ ok, data }) => {
+                    if (!ok) throw new Error(data.error || 'Verification failed');
+                    if (data.status !== 'paid') return show('state-pending');
+                    if (data.newMember) {
+                        document.getElementById('new-email').textContent = data.email;
+                        if (data.setupUrl) {
+                            const link = document.getElementById('setup-link');
+                            link.href = data.setupUrl;
+                            link.hidden = false;
+                        }
+                        show('state-new');
+                    } else {
+                        document.getElementById('existing-email').textContent = data.email;
+                        show('state-existing');
+                    }
+                })
+                .catch((err) => {
+                    console.error(err);
+                    show('state-error');
+                });
+        })();
+    </script>
 </body>
 </html>
