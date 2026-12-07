@@ -3,6 +3,7 @@
   functions = "netlify/functions"
 
 [functions]
+  node_bundler = "nft"
   included_files = ["database.sqlite"]
 
 [[redirects]]

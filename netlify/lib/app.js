@@ -5,15 +5,19 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const fs = require('fs');
-const serverless = require('serverless-http');
-const { connectLambda, getStore } = require('@netlify/blobs');
+const { getStore } = require('@netlify/blobs');
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY || 'sk_test_mock'); // Fallback to mock key if not set
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // Middleware
-app.use(express.json());
+app.use((req, res, next) => {
+    if (/\/webhook\/?$/.test(req.path) && !/webhooks/.test(req.path)) {
+        return express.raw({ type: '*/*', limit: '1mb' })(req, res, next);
+    }
+    return express.json()(req, res, next);
+});
 
 // CORS Middleware
 app.use((req, res, next) => {
@@ -409,72 +413,362 @@ db.exec(`
     }
 })();
 
+// ---------------------------------------------------------------------------
+// Durable member storage (Netlify Database / Postgres)
+//
+// The SQLite file above lives in /tmp and is reset on every cold start, so it
+// cannot be the source of truth for paying members. Member accounts are stored
+// in Netlify Database and mirrored into SQLite so the existing queries (forum
+// joins, dashboards, etc.) keep working unchanged.
+// ---------------------------------------------------------------------------
+let pgDb = null;
+function getPg() {
+    if (pgDb) return pgDb;
+    try {
+        const { getDatabase } = require('@netlify/database');
+        pgDb = getDatabase();
+    } catch (err) {
+        console.warn('Netlify Database unavailable, member data will not persist:', err.message);
+        pgDb = null;
+    }
+    return pgDb;
+}
+
+const MEMBER_COLUMNS = ['id', 'name', 'email', 'password', 'purchase_date', 'reset_token', 'reset_token_expires', 'requires_password_change', 'is_moderator', 'forum_username', 'forum_password'];
+
+function toSqliteDate(value) {
+    if (!value) return null;
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value);
+    return d.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function mirrorMemberToSqlite(row) {
+    if (!row) return;
+    db.prepare(`INSERT OR REPLACE INTO members (id, name, email, password, purchase_date, reset_token, reset_token_expires, requires_password_change, is_moderator, forum_username, forum_password)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        row.id,
+        row.name,
+        row.email,
+        row.password,
+        toSqliteDate(row.purchase_date) || toSqliteDate(new Date()),
+        row.reset_token || null,
+        row.reset_token_expires || null,
+        row.requires_password_change ? 1 : 0,
+        row.is_moderator ? 1 : 0,
+        row.forum_username || null,
+        row.forum_password || null
+    );
+}
+
+let initialMemberImport = null;
+async function importBundledMembersOnce() {
+    const pg = getPg();
+    if (!pg) return;
+    if (!initialMemberImport) {
+        initialMemberImport = (async () => {
+            // Carry over any members that only exist in the bundled SQLite file.
+            // Existing Postgres rows always win (ON CONFLICT DO NOTHING).
+            const localMembers = db.prepare(`SELECT ${MEMBER_COLUMNS.join(', ')} FROM members`).all();
+            for (const m of localMembers) {
+                await pg.sql`
+                    INSERT INTO members (id, name, email, password, purchase_date, reset_token, reset_token_expires, requires_password_change, is_moderator, forum_username, forum_password)
+                    VALUES (${m.id}, ${m.name}, ${m.email}, ${m.password || ''}, ${m.purchase_date ? new Date(m.purchase_date.replace(' ', 'T') + 'Z') : new Date()}, ${m.reset_token || null}, ${m.reset_token_expires || null}, ${!!m.requires_password_change}, ${!!m.is_moderator}, ${m.forum_username || null}, ${m.forum_password || null})
+                    ON CONFLICT DO NOTHING`;
+            }
+            await pg.sql`SELECT setval(pg_get_serial_sequence('members', 'id'), GREATEST((SELECT COALESCE(MAX(id), 0) FROM members), 1))`;
+        })().catch((err) => {
+            initialMemberImport = null;
+            throw err;
+        });
+    }
+    return initialMemberImport;
+}
+
+let lastMemberSync = 0;
+async function syncMembersFromPg(force = false) {
+    const pg = getPg();
+    if (!pg) return;
+    if (!force && Date.now() - lastMemberSync < 3000) return;
+    await importBundledMembersOnce();
+    const rows = await pg.sql`SELECT * FROM members ORDER BY id ASC`;
+    const tx = db.transaction((list) => { for (const r of list) mirrorMemberToSqlite(r); });
+    tx(rows);
+    lastMemberSync = Date.now();
+}
+
+// Write the current SQLite state of a member back to Postgres.
+async function persistMember(memberId) {
+    const pg = getPg();
+    if (!pg || !memberId) return;
+    const m = db.prepare(`SELECT ${MEMBER_COLUMNS.join(', ')} FROM members WHERE id = ?`).get(memberId);
+    if (!m) return;
+    try {
+        await pg.sql`
+            UPDATE members SET
+                name = ${m.name},
+                email = ${m.email},
+                password = ${m.password || ''},
+                reset_token = ${m.reset_token || null},
+                reset_token_expires = ${m.reset_token_expires || null},
+                requires_password_change = ${!!m.requires_password_change},
+                is_moderator = ${!!m.is_moderator},
+                forum_username = ${m.forum_username || null},
+                forum_password = ${m.forum_password || null}
+            WHERE id = ${m.id}`;
+    } catch (err) {
+        console.error('Failed to persist member to Netlify Database:', err.message);
+    }
+}
+
+// Make sure every API request sees up-to-date member accounts.
+const FORCE_SYNC_PATHS = /\/api\/(login|force-password-change|forgot-password|reset-password|checkout-session|forum|member\/forum-settings)/;
+app.use(async (req, res, next) => {
+    try {
+        await syncMembersFromPg(FORCE_SYNC_PATHS.test(req.url));
+    } catch (err) {
+        console.error('Member sync from Netlify Database failed:', err.cause?.message || err.message);
+    }
+    next();
+});
+
+// ---------------------------------------------------------------------------
+// Stripe: eBook purchase -> member access
+// ---------------------------------------------------------------------------
+const EBOOK_PRICE_CENTS = 2999; // $29.99
+
+function stripeConfigured() {
+    return !!process.env.STRIPE_SECRET_KEY;
+}
+
+// Demo checkout is used only when STRIPE_SECRET_KEY is missing, and never on the
+// production site (so nobody can get free access on fitisamust.com).
+function isProductionRequest(req) {
+    if (process.env.CONTEXT === 'production') return true;
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+    return host === 'fitisamust.com' || host === 'www.fitisamust.com';
+}
+function mockCheckoutAllowed(req) {
+    return !stripeConfigured() && !isProductionRequest(req);
+}
+
+function getSiteOrigin(req) {
+    if (req.headers.origin) return req.headers.origin;
+    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    if (host) return `${req.headers['x-forwarded-proto'] || 'https'}://${host}`;
+    return process.env.URL || 'https://fitisamust.com';
+}
+
+// Creates the member account (if needed) for a paid Checkout Session.
+// Safe to call multiple times for the same session (webhook + success page).
+async function fulfillCheckoutSession(session) {
+    if (!session || session.payment_status !== 'paid') {
+        return { paid: false };
+    }
+    const email = (session.customer_details?.email || session.customer_email || '').trim();
+    const name = (session.customer_details?.name || '').trim() || 'Valued Member';
+    if (!email) throw new Error('Checkout session has no customer email.');
+
+    const pg = getPg();
+    if (!pg) throw new Error('Member database is unavailable.');
+
+    await importBundledMembersOnce();
+
+    // Find or create the member account.
+    let [member] = await pg.sql`SELECT * FROM members WHERE LOWER(email) = LOWER(${email}) LIMIT 1`;
+    let created = false;
+    let tempPassword = null;
+    if (!member) {
+        tempPassword = crypto.randomBytes(5).toString('hex');
+        const hashedPassword = bcrypt.hashSync(tempPassword, 10);
+        const inserted = await pg.sql`
+            INSERT INTO members (name, email, password, requires_password_change)
+            VALUES (${name}, ${email}, ${hashedPassword}, ${true})
+            ON CONFLICT (email) DO NOTHING
+            RETURNING *`;
+        if (inserted.length) {
+            member = inserted[0];
+            created = true;
+        } else {
+            [member] = await pg.sql`SELECT * FROM members WHERE email = ${email} LIMIT 1`;
+            tempPassword = null;
+        }
+    }
+
+    // Record the purchase exactly once.
+    const recorded = await pg.sql`
+        INSERT INTO purchases (stripe_session_id, member_id, email, amount_total, currency)
+        VALUES (${session.id}, ${member.id}, ${email}, ${session.amount_total ?? null}, ${session.currency || null})
+        ON CONFLICT (stripe_session_id) DO NOTHING
+        RETURNING id`;
+
+    mirrorMemberToSqlite(member);
+
+    if (created) {
+        console.log(`Created member ${member.id} for Stripe session ${session.id}`);
+        sendInitialTempPasswordEmail(member.name, member.email, tempPassword).catch((err) => console.error('Welcome email failed:', err.message));
+    } else if (recorded.length) {
+        console.log(`Recorded additional purchase for existing member ${member.id}`);
+    }
+
+    return { paid: true, member, created };
+}
+
 // Stripe Checkout Endpoint
 app.post('/api/create-checkout-session', async (req, res) => {
+    if (!stripeConfigured()) {
+        if (mockCheckoutAllowed(req)) {
+            return res.json({ id: null, url: '/mock-checkout.html', mock: true });
+        }
+        return res.status(503).json({ error: 'Payments are not configured yet. Please try again later.' });
+    }
     try {
-        const session = await stripe.checkout.sessions.create({
-            payment_method_types: ['card'],
-            line_items: [
-                {
-                    price_data: {
-                        currency: 'usd',
-                        product_data: {
-                            name: 'FIT IS A MUST - The Ultimate Guide',
-                            description: 'eBook and Lifetime Member Access',
-                        },
-                        unit_amount: 2999, // $29.99
+        const origin = getSiteOrigin(req);
+        const lineItem = process.env.STRIPE_PRICE_ID
+            ? { price: process.env.STRIPE_PRICE_ID, quantity: 1 }
+            : {
+                price_data: {
+                    currency: 'usd',
+                    product_data: {
+                        name: 'FIT IS A MUST - The Ultimate Guide',
+                        description: 'eBook and Lifetime Member Access',
                     },
-                    quantity: 1,
+                    unit_amount: EBOOK_PRICE_CENTS,
                 },
-            ],
+                quantity: 1,
+            };
+
+        const session = await stripe.checkout.sessions.create({
+            line_items: [lineItem],
             mode: 'payment',
-            success_url: `${req.headers.origin}/success.html`,
-            cancel_url: `${req.headers.origin}/cancel.html`,
+            customer_creation: 'always',
+            billing_address_collection: 'auto',
+            success_url: `${origin}/success.html?session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${origin}/cancel.html`,
         });
 
         res.json({ id: session.id, url: session.url });
     } catch (err) {
-        console.error('Error creating checkout session:', err);
+        console.error('Error creating checkout session:', err.message);
         res.status(500).json({ error: 'Failed to create checkout session.' });
     }
 });
 
-// Stripe Webhook Endpoint
-app.post('/api/webhook', async (req, res) => {
-    const event = req.body;
-    
-    if (event.type === 'checkout.session.completed') {
-        const session = event.data.object;
-        
-        const email = session.customer_details?.email;
-        const name = session.customer_details?.name || 'Valued Member';
-        
-        if (email) {
-            console.log(`Processing successful payment for ${email}`);
-            
-            const tempPassword = crypto.randomBytes(4).toString('hex');
-            const salt = bcrypt.genSaltSync(10);
-            const hashedPassword = bcrypt.hashSync(tempPassword, salt);
-            
-            try {
-                // Check if user already exists
-                const existing = db.prepare('SELECT id FROM members WHERE email = ?').get(email);
-                if (!existing) {
-                    const stmt = db.prepare(`INSERT INTO members (name, email, password, requires_password_change) VALUES (?, ?, ?, ?)`);
-                    const info = stmt.run(name, email, hashedPassword, 1);
-                    console.log(`Successfully added member with ID ${info.lastInsertRowid}`);
-                    
-                    await sendInitialTempPasswordEmail(name, email, tempPassword);
-                } else {
-                    console.log(`User ${email} already exists, skipping member creation.`);
-                }
-            } catch (err) {
-                console.error('Database error in webhook:', err.message);
-            }
+// Success page verification: confirms payment with Stripe, grants access and
+// returns a one-time link so a brand-new member can set their password right away.
+async function buildAccessResponse(member, sessionCreatedMs) {
+    let setupUrl = null;
+    const sessionAgeMs = Date.now() - sessionCreatedMs;
+    if (member.requires_password_change && sessionAgeMs < 24 * 60 * 60 * 1000) {
+        const token = crypto.randomBytes(24).toString('hex');
+        const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        db.prepare('UPDATE members SET reset_token = ?, reset_token_expires = ? WHERE id = ?').run(token, expires, member.id);
+        await persistMember(member.id);
+        setupUrl = `/reset-password.html?token=${token}&welcome=1`;
+    }
+    return {
+        status: 'paid',
+        email: member.email,
+        name: member.name,
+        newMember: !!member.requires_password_change,
+        setupUrl
+    };
+}
+
+// DEMO ONLY: simulates a successful Stripe payment while STRIPE_SECRET_KEY is unset.
+app.post('/api/mock-checkout/complete', async (req, res) => {
+    setNoCacheHeaders(res);
+    if (!mockCheckoutAllowed(req)) {
+        return res.status(403).json({ error: 'Demo checkout is disabled.' });
+    }
+    const email = String(req.body?.email || '').trim();
+    const name = String(req.body?.name || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    try {
+        const fakeSession = {
+            id: `cs_mock_${crypto.randomBytes(12).toString('hex')}`,
+            payment_status: 'paid',
+            customer_details: { email, name },
+            amount_total: EBOOK_PRICE_CENTS,
+            currency: 'usd'
+        };
+        await fulfillCheckoutSession(fakeSession);
+        res.json({ success: true, redirectUrl: `/success.html?session_id=${fakeSession.id}` });
+    } catch (err) {
+        console.error('Demo checkout failed:', err.cause?.message || err.message);
+        res.status(500).json({ error: 'Demo checkout failed.' });
+    }
+});
+
+app.get('/api/checkout-session/:sessionId', async (req, res) => {
+    setNoCacheHeaders(res);
+    const { sessionId } = req.params;
+    if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId || '')) {
+        return res.status(400).json({ error: 'Invalid checkout session.' });
+    }
+
+    if (sessionId.startsWith('cs_mock_')) {
+        if (!mockCheckoutAllowed(req)) return res.status(403).json({ error: 'Demo checkout is disabled.' });
+        try {
+            const pg = getPg();
+            const [row] = await pg.sql`
+                SELECT m.*, p.created_at AS purchased_at FROM purchases p
+                JOIN members m ON m.id = p.member_id
+                WHERE p.stripe_session_id = ${sessionId} LIMIT 1`;
+            if (!row) return res.status(404).json({ error: 'Checkout session not found.' });
+            mirrorMemberToSqlite(row);
+            return res.json({ ...(await buildAccessResponse(row, new Date(row.purchased_at).getTime())), mock: true });
+        } catch (err) {
+            console.error('Demo session verification failed:', err.message);
+            return res.status(500).json({ error: 'Could not verify your demo purchase.' });
         }
     }
-    
-    res.json({ received: true });
+
+    if (!stripeConfigured()) {
+        return res.status(503).json({ error: 'Payments are not configured.' });
+    }
+    try {
+        const session = await stripe.checkout.sessions.retrieve(sessionId);
+        const result = await fulfillCheckoutSession(session);
+        if (!result.paid) {
+            return res.json({ status: 'pending', message: 'Payment has not completed yet.' });
+        }
+        res.json(await buildAccessResponse(result.member, session.created * 1000));
+    } catch (err) {
+        console.error('Checkout session verification failed:', err.message);
+        res.status(500).json({ error: 'Could not verify your payment. Please contact support.' });
+    }
+});
+
+// Stripe Webhook Endpoint (point a Stripe webhook for checkout.session.completed
+// and checkout.session.async_payment_succeeded at /api/webhook)
+app.post('/api/webhook', async (req, res) => {
+    if (!stripeConfigured()) return res.status(503).json({ error: 'Payments are not configured.' });
+    try {
+        let sessionId;
+        let eventType;
+        if (process.env.STRIPE_WEBHOOK_SECRET) {
+            const event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
+            eventType = event.type;
+            sessionId = event.data?.object?.id;
+        } else {
+            // Without a signing secret, never trust the payload: re-fetch the session from Stripe below.
+            const payload = JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : (typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})));
+            eventType = payload.type;
+            sessionId = payload.data?.object?.id;
+        }
+
+        if ((eventType === 'checkout.session.completed' || eventType === 'checkout.session.async_payment_succeeded') && sessionId) {
+            const session = await stripe.checkout.sessions.retrieve(sessionId);
+            await fulfillCheckoutSession(session);
+        }
+        res.json({ received: true });
+    } catch (err) {
+        console.error('Stripe webhook error:', err.message);
+        res.status(400).json({ error: 'Webhook processing failed.' });
+    }
 });
 
 // Login Endpoint
@@ -511,7 +805,7 @@ app.post('/api/login', (req, res) => {
 });
 
 // Force Password Change
-app.post('/api/force-password-change', (req, res) => {
+app.post('/api/force-password-change', async (req, res) => {
     const { email, tempPassword, newPassword } = req.body;
     if (!email || !tempPassword || !newPassword) return res.status(400).json({ error: 'All fields are required.' });
 
@@ -528,6 +822,7 @@ app.post('/api/force-password-change', (req, res) => {
         const hashedPassword = bcrypt.hashSync(newPassword, salt);
 
         db.prepare(`UPDATE members SET password = ?, requires_password_change = 0 WHERE email = ?`).run(hashedPassword, email);
+        await persistMember(user.id);
 
         res.json({ message: 'Password updated successfully!', user: { id: user.id, name: user.name, email: user.email } });
     } catch (err) {
@@ -554,6 +849,7 @@ app.post('/api/forgot-password', async (req, res) => {
         const expires = new Date(Date.now() + 3600000).toISOString(); // 1 hour
 
         db.prepare('UPDATE members SET password = ?, requires_password_change = 1, reset_token = ?, reset_token_expires = ? WHERE id = ?').run(hashedPassword, token, expires, user.id);
+        await persistMember(user.id);
 
         await sendPasswordRecoveryEmail(email, tempPassword, token);
 
@@ -565,12 +861,12 @@ app.post('/api/forgot-password', async (req, res) => {
 });
 
 // Reset Password
-app.post('/api/reset-password', (req, res) => {
+app.post('/api/reset-password', async (req, res) => {
     const { token, newPassword } = req.body;
     if (!token || !newPassword) return res.status(400).json({ error: 'Token and new password are required' });
 
     try {
-        const user = db.prepare('SELECT id FROM members WHERE reset_token = ? AND reset_token_expires > ?').get(token, new Date().toISOString());
+        const user = db.prepare('SELECT id, name, email FROM members WHERE reset_token = ? AND reset_token_expires > ?').get(token, new Date().toISOString());
         
         if (!user) {
             return res.status(400).json({ error: 'Invalid or expired password reset token.' });
@@ -579,9 +875,10 @@ app.post('/api/reset-password', (req, res) => {
         const salt = bcrypt.genSaltSync(10);
         const hashedPassword = bcrypt.hashSync(newPassword, salt);
 
-        db.prepare('UPDATE members SET password = ?, reset_token = NULL, reset_token_expires = NULL WHERE id = ?').run(hashedPassword, user.id);
+        db.prepare('UPDATE members SET password = ?, requires_password_change = 0, reset_token = NULL, reset_token_expires = NULL WHERE id = ?').run(hashedPassword, user.id);
+        await persistMember(user.id);
 
-        res.json({ message: 'Password has been successfully reset. You may now log in.' });
+        res.json({ message: 'Password has been successfully reset. You may now log in.', user: { id: user.id, name: user.name, email: user.email } });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: 'Internal server error.' });
@@ -712,14 +1009,15 @@ app.post('/api/food/ai-estimate', async (req, res) => {
 
     const cleanQuery = query.trim();
     const apiKey = process.env.GEMINI_API_KEY;
+    const geminiBase = (process.env.GOOGLE_GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
 
     if (apiKey) {
         try {
             const promptText = `Act as an expert nutritionist. Provide accurate nutritional estimates for standard 1 serving of "${cleanQuery}". Respond ONLY with valid, unformatted raw JSON matching this exact structure with numeric values: {"name": "${cleanQuery} (1 serving)", "calories": 250, "protein": 15, "carbs": 30, "fat": 8}. Do not include markdown code block formatting or backticks.`;
 
-            const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+            const geminiRes = await fetch(`${geminiBase}/v1beta/models/gemini-3-flash-preview:generateContent`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
                 body: JSON.stringify({
                     contents: [{
                         parts: [{ text: promptText }]
@@ -1144,7 +1442,7 @@ app.get('/api/member/forum-settings/:memberId', (req, res) => {
 });
 
 // Update member forum settings (username & password)
-app.post('/api/member/forum-settings', (req, res) => {
+app.post('/api/member/forum-settings', async (req, res) => {
     const { memberId, forumUsername, forumPassword } = req.body;
     if (!memberId || !forumUsername || !forumPassword) {
         return res.status(400).json({ error: 'Member ID, Forum Username, and Forum Password are required.' });
@@ -1160,6 +1458,7 @@ app.post('/api/member/forum-settings', (req, res) => {
         const hashedPassword = bcrypt.hashSync(forumPassword, salt);
 
         db.prepare('UPDATE members SET forum_username = ?, forum_password = ? WHERE id = ?').run(forumUsername, hashedPassword, memberId);
+        await persistMember(memberId);
         res.json({ message: 'Forum credentials updated successfully!', forumUsername });
     } catch (err) {
         console.error(err.message);
@@ -1824,14 +2123,4 @@ app.use((err, req, res, next) => {
     });
 });
 
-const serverlessHandler = serverless(app);
-module.exports.handler = async (event, context) => {
-    try {
-        if (event && event.blobs) {
-            connectLambda(event);
-        }
-    } catch (err) {
-        console.warn('Netlify Blobs connectLambda skipped:', err.message);
-    }
-    return serverlessHandler(event, context);
-};
+module.exports = app;
