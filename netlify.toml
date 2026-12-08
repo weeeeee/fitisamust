@@ -2,8 +2,8 @@
   publish = "."
   functions = "netlify/functions"
 
-[functions]
-  included_files = ["database.sqlite"]
+# Data lives in Turso (hosted database). Required environment variables:
+#   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
 
 [[redirects]]
   from = "/api/*"
