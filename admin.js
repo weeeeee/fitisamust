@@ -119,16 +119,94 @@ function getLocalCache() {
     return null;
 }
 
-function showToast(message) {
+function isLocalOfflineEnvironment() {
+    return (
+        window.location.protocol === 'file:' ||
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1'
+    );
+}
+
+function isNetworkFailure(err) {
+    if (!err || err.isHttpError) return false;
+    const msg = String(err.message || '');
+    return err instanceof TypeError || msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('Load failed');
+}
+
+function formatBlogDate(value, options) {
+    if (!value) return '';
+    const str = String(value).trim();
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)
+        ? str.replace(' ', 'T') + 'Z'
+        : str;
+    const date = new Date(normalized);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString(undefined, options);
+}
+
+async function parseApiResponse(res, fallbackError) {
+    const raw = await res.text();
+    let data = {};
+    try {
+        data = raw ? JSON.parse(raw) : {};
+    } catch (e) {
+        const err = new Error(fallbackError || `Server returned an unexpected response (${res.status}).`);
+        err.isHttpError = true;
+        err.status = res.status;
+        throw err;
+    }
+    if (!res.ok) {
+        const err = new Error(data.error || fallbackError || `Request failed (${res.status}).`);
+        err.isHttpError = true;
+        err.status = res.status;
+        throw err;
+    }
+    return data;
+}
+
+function getAdminHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    const adminPassword = getAdminPassword();
+    if (adminPassword) {
+        headers['X-Admin-Password'] = adminPassword;
+    }
+    return headers;
+}
+
+function applyLoadedSiteContent(data) {
+    siteContent = {
+        updated_at: Number(data && data.updated_at) || 0,
+        settings: { ...DEFAULT_SITE_CONTENT.settings, ...((data && data.settings) || {}) },
+        videos: Array.isArray(data && data.videos) ? data.videos : DEFAULT_SITE_CONTENT.videos,
+        blogs: Array.isArray(data && data.blogs) ? data.blogs : DEFAULT_SITE_CONTENT.blogs
+    };
+    saveLocalCache(siteContent);
+    renderVideosList();
+    renderBlogsList();
+    populateSettingsForm();
+}
+
+function showToast(message, type = 'success') {
     const toast = document.getElementById('status-toast');
     const text = document.getElementById('status-toast-text');
     if (!toast || !text) return;
+    toast.classList.remove('error', 'warning');
+    const icon = toast.querySelector('i');
+    if (type === 'error') {
+        toast.classList.add('error');
+        if (icon) icon.className = 'fa-solid fa-circle-exclamation';
+    } else if (type === 'warning') {
+        toast.classList.add('warning');
+        if (icon) icon.className = 'fa-solid fa-triangle-exclamation';
+    } else {
+        if (icon) icon.className = 'fa-solid fa-circle-check';
+    }
     text.textContent = message;
     toast.style.display = 'flex';
     clearTimeout(window.__toastTimer);
     window.__toastTimer = setTimeout(() => {
         toast.style.display = 'none';
-    }, 3200);
+    }, type === 'error' ? 5000 : 3200);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -161,10 +239,11 @@ async function handleAdminUnlock(e) {
         const res = await fetch(getApiUrl('/api/admin/verify'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password })
+            body: JSON.stringify({ password }),
+            cache: 'no-store'
         });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
+        const data = await parseApiResponse(res, 'Invalid admin password.');
+        if (!data.success) {
             throw new Error(data.error || 'Invalid admin password.');
         }
 
@@ -176,9 +255,9 @@ async function handleAdminUnlock(e) {
         document.getElementById('admin-gate-modal').style.display = 'none';
         loadSiteContent();
     } catch (err) {
-        // Offline / local fallback check if backend is unreachable
+        // Offline / local fallback check only when running locally and backend is unreachable
         const customLocalPwd = localStorage.getItem('fitisamust_local_admin_pwd') || 'Password123!';
-        if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
+        if (isLocalOfflineEnvironment() && isNetworkFailure(err)) {
             if (password === customLocalPwd) {
                 sessionStorage.setItem(
                     'fitisamust_admin_auth',
@@ -217,19 +296,16 @@ function switchEditorTab(tabName) {
 
 async function loadSiteContent() {
     try {
-        const res = await fetch(getApiUrl('/api/site-content'));
+        const res = await fetch(getApiUrl(`/api/site-content?_=${Date.now()}`), {
+            cache: 'no-store'
+        });
         if (res.ok) {
             const data = await res.json();
-            siteContent = {
-                settings: { ...DEFAULT_SITE_CONTENT.settings, ...(data.settings || {}) },
-                videos: Array.isArray(data.videos) ? data.videos : DEFAULT_SITE_CONTENT.videos,
-                blogs: Array.isArray(data.blogs) ? data.blogs : DEFAULT_SITE_CONTENT.blogs
-            };
-            saveLocalCache(siteContent);
-        } else {
-            const cached = getLocalCache();
-            if (cached) siteContent = cached;
+            applyLoadedSiteContent(data);
+            return;
         }
+        const cached = getLocalCache();
+        if (cached) siteContent = cached;
     } catch (err) {
         const cached = getLocalCache();
         if (cached) siteContent = cached;
@@ -356,35 +432,43 @@ async function handleSaveVideo(e) {
         const method = editId ? 'PUT' : 'POST';
         const res = await fetch(getApiUrl(endpoint), {
             method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            headers: getAdminHeaders(),
+            body: JSON.stringify(payload),
+            cache: 'no-store'
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to save video.');
+        const data = await parseApiResponse(res, 'Failed to save video.');
 
-        await loadSiteContent();
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
         resetVideoForm();
         showToast(editId ? 'Video updated!' : 'New video added!');
     } catch (err) {
-        // Offline local cache fallback
-        if (editId) {
-            const idx = siteContent.videos.findIndex((v) => Number(v.id) === Number(editId));
-            if (idx !== -1) {
-                siteContent.videos[idx] = { ...siteContent.videos[idx], title, video_url, description, sort_order };
+        if (isLocalOfflineEnvironment() && isNetworkFailure(err)) {
+            if (editId) {
+                const idx = siteContent.videos.findIndex((v) => Number(v.id) === Number(editId));
+                if (idx !== -1) {
+                    siteContent.videos[idx] = { ...siteContent.videos[idx], title, video_url, description, sort_order };
+                }
+            } else {
+                siteContent.videos.push({
+                    id: Date.now(),
+                    title,
+                    video_url,
+                    description,
+                    sort_order
+                });
             }
-        } else {
-            siteContent.videos.push({
-                id: Date.now(),
-                title,
-                video_url,
-                description,
-                sort_order
-            });
+            saveLocalCache(siteContent);
+            renderVideosList();
+            resetVideoForm();
+            showToast('Saved locally only (local server offline).', 'warning');
+            return;
         }
-        saveLocalCache(siteContent);
-        renderVideosList();
-        resetVideoForm();
-        showToast(editId ? 'Video updated!' : 'New video added!');
+        console.error('Error saving video:', err);
+        showToast(err.message || 'Failed to save video.', 'error');
     }
 }
 
@@ -395,20 +479,27 @@ async function handleDeleteVideo(id) {
     try {
         const res = await fetch(getApiUrl(`/api/admin/videos/${id}`), {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ adminPassword })
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ adminPassword }),
+            cache: 'no-store'
         });
-        if (!res.ok) {
-            const data = await res.json();
-            throw new Error(data.error || 'Failed to delete video.');
+        const data = await parseApiResponse(res, 'Failed to delete video.');
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
         }
-        await loadSiteContent();
         showToast('Video removed!');
     } catch (err) {
-        siteContent.videos = (siteContent.videos || []).filter((v) => Number(v.id) !== Number(id));
-        saveLocalCache(siteContent);
-        renderVideosList();
-        showToast('Video removed!');
+        if (isLocalOfflineEnvironment() && isNetworkFailure(err)) {
+            siteContent.videos = (siteContent.videos || []).filter((v) => Number(v.id) !== Number(id));
+            saveLocalCache(siteContent);
+            renderVideosList();
+            showToast('Removed locally only (local server offline).', 'warning');
+            return;
+        }
+        console.error('Error deleting video:', err);
+        showToast(err.message || 'Failed to delete video.', 'error');
     }
 }
 
@@ -432,13 +523,11 @@ function renderBlogsList() {
 
     container.innerHTML = blogs
         .map((b) => {
-            const dateStr = b.created_at
-                ? new Date(b.created_at).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric'
-                  })
-                : '';
+            const dateStr = formatBlogDate(b.created_at, {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric'
+            });
 
             return `
             <div class="item-list-card">
@@ -452,13 +541,13 @@ function renderBlogsList() {
                         <p style="margin: 0; color: #94a3b8; font-size: 0.86rem; line-height: 1.45;">${escapeHtml(b.excerpt)}</p>
                     </div>
                     <div class="item-actions">
-                        <button class="action-btn" onclick="previewBlogPost(${b.id})" title="Preview Full Article">
+                        <button class="action-btn" onclick="previewBlogPost(${Number(b.id)})" title="Preview Full Article">
                             <i class="fa-solid fa-eye"></i>
                         </button>
-                        <button class="action-btn" onclick="startEditBlog(${b.id})" title="Edit Blog Post">
+                        <button class="action-btn" onclick="startEditBlog(${Number(b.id)})" title="Edit Blog Post">
                             <i class="fa-solid fa-pen"></i> Edit
                         </button>
-                        <button class="action-btn delete" onclick="handleDeleteBlog(${b.id})" title="Delete Blog Post">
+                        <button class="action-btn delete" onclick="handleDeleteBlog(${Number(b.id)})" title="Delete Blog Post">
                             <i class="fa-solid fa-trash"></i>
                         </button>
                     </div>
@@ -517,36 +606,45 @@ async function handleSaveBlog(e) {
         const method = editId ? 'PUT' : 'POST';
         const res = await fetch(getApiUrl(endpoint), {
             method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            headers: getAdminHeaders(),
+            body: JSON.stringify(payload),
+            cache: 'no-store'
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to save blog post.');
+        const data = await parseApiResponse(res, 'Failed to save blog post.');
 
-        await loadSiteContent();
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
         resetBlogForm();
         showToast(editId ? 'Blog post updated!' : 'Blog post published!');
     } catch (err) {
-        if (editId) {
-            const idx = siteContent.blogs.findIndex((b) => Number(b.id) === Number(editId));
-            if (idx !== -1) {
-                siteContent.blogs[idx] = { ...siteContent.blogs[idx], tag, author, title, excerpt, content };
+        if (isLocalOfflineEnvironment() && isNetworkFailure(err)) {
+            if (editId) {
+                const idx = siteContent.blogs.findIndex((b) => Number(b.id) === Number(editId));
+                if (idx !== -1) {
+                    siteContent.blogs[idx] = { ...siteContent.blogs[idx], tag, author, title, excerpt, content };
+                }
+            } else {
+                siteContent.blogs.unshift({
+                    id: Date.now(),
+                    tag,
+                    author,
+                    title,
+                    excerpt,
+                    content,
+                    created_at: new Date().toISOString()
+                });
             }
-        } else {
-            siteContent.blogs.unshift({
-                id: Date.now(),
-                tag,
-                author,
-                title,
-                excerpt,
-                content,
-                created_at: new Date().toISOString()
-            });
+            saveLocalCache(siteContent);
+            renderBlogsList();
+            resetBlogForm();
+            showToast('Saved locally only (local server offline).', 'warning');
+            return;
         }
-        saveLocalCache(siteContent);
-        renderBlogsList();
-        resetBlogForm();
-        showToast(editId ? 'Blog post updated!' : 'Blog post published!');
+        console.error('Error saving blog post:', err);
+        showToast(err.message || 'Failed to save blog post.', 'error');
     }
 }
 
@@ -557,20 +655,27 @@ async function handleDeleteBlog(id) {
     try {
         const res = await fetch(getApiUrl(`/api/admin/blogs/${id}`), {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ adminPassword })
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ adminPassword }),
+            cache: 'no-store'
         });
-        if (!res.ok) {
-            const data = await res.json();
-            throw new Error(data.error || 'Failed to delete blog post.');
+        const data = await parseApiResponse(res, 'Failed to delete blog post.');
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
         }
-        await loadSiteContent();
         showToast('Blog post deleted!');
     } catch (err) {
-        siteContent.blogs = (siteContent.blogs || []).filter((b) => Number(b.id) !== Number(id));
-        saveLocalCache(siteContent);
-        renderBlogsList();
-        showToast('Blog post deleted!');
+        if (isLocalOfflineEnvironment() && isNetworkFailure(err)) {
+            siteContent.blogs = (siteContent.blogs || []).filter((b) => Number(b.id) !== Number(id));
+            saveLocalCache(siteContent);
+            renderBlogsList();
+            showToast('Deleted locally only (local server offline).', 'warning');
+            return;
+        }
+        console.error('Error deleting blog post:', err);
+        showToast(err.message || 'Failed to delete blog post.', 'error');
     }
 }
 
@@ -580,13 +685,11 @@ function previewBlogPost(id) {
 
     document.getElementById('preview-blog-tag').textContent = blog.tag || 'Update';
     document.getElementById('preview-blog-title').textContent = blog.title;
-    const dateStr = blog.created_at
-        ? new Date(blog.created_at).toLocaleDateString(undefined, {
-              month: 'long',
-              day: 'numeric',
-              year: 'numeric'
-          })
-        : '';
+    const dateStr = formatBlogDate(blog.created_at, {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric'
+    });
     document.getElementById('preview-blog-meta').textContent = `By ${blog.author || 'FIT IS A MUST Team'}${dateStr ? ' • ' + dateStr : ''}`;
     document.getElementById('preview-blog-body').textContent = blog.content || blog.excerpt;
     document.getElementById('blog-preview-modal').style.display = 'flex';
@@ -627,18 +730,27 @@ async function handleSaveSettings(e) {
     try {
         const res = await fetch(getApiUrl('/api/admin/settings'), {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ adminPassword, settings })
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ adminPassword, settings }),
+            cache: 'no-store'
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to update settings.');
+        const data = await parseApiResponse(res, 'Failed to update settings.');
 
-        await loadSiteContent();
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
         showToast('Site settings saved!');
     } catch (err) {
-        siteContent.settings = { ...siteContent.settings, ...settings };
-        saveLocalCache(siteContent);
-        showToast('Site settings saved!');
+        if (isLocalOfflineEnvironment() && isNetworkFailure(err)) {
+            siteContent.settings = { ...siteContent.settings, ...settings };
+            saveLocalCache(siteContent);
+            showToast('Saved locally only (local server offline).', 'warning');
+            return;
+        }
+        console.error('Error saving settings:', err);
+        showToast(err.message || 'Failed to update settings.', 'error');
     }
 }
 
@@ -665,10 +777,10 @@ async function handleChangeAdminPassword(e) {
         const res = await fetch(getApiUrl('/api/admin/change-password'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ currentPassword, newPassword })
+            body: JSON.stringify({ currentPassword, newPassword }),
+            cache: 'no-store'
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to change password.');
+        const data = await parseApiResponse(res, 'Failed to change password.');
 
         sessionStorage.setItem(
             'fitisamust_admin_auth',

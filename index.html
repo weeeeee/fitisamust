@@ -537,15 +537,24 @@
             if (modal) modal.style.display = 'none';
         }
 
+        function formatSiteDate(value) {
+            if (!value) return '';
+            const str = String(value).trim();
+            const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)
+                ? str.replace(' ', 'T') + 'Z'
+                : str;
+            const date = new Date(normalized);
+            if (Number.isNaN(date.getTime())) return '';
+            return date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+        }
+
         function openBlogReaderModal(blogId) {
-            const blog = loadedBlogs.find(b => Number(b.id) === Number(blogId));
+            const blog = loadedBlogs.find(b => String(b.id) === String(blogId));
             if (!blog) return;
             const modal = document.getElementById('blog-reader-modal');
             document.getElementById('reader-blog-tag').textContent = blog.tag || 'Update';
             document.getElementById('reader-blog-title').textContent = blog.title;
-            const dateStr = blog.created_at
-                ? new Date(blog.created_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
-                : '';
+            const dateStr = formatSiteDate(blog.created_at);
             document.getElementById('reader-blog-meta').textContent = `By ${blog.author || 'FIT IS A MUST Team'}${dateStr ? ' • ' + dateStr : ''}`;
             document.getElementById('reader-blog-content').textContent = blog.content || blog.excerpt;
             modal.style.display = 'flex';
@@ -633,39 +642,89 @@
                 loadedBlogs = data.blogs;
                 const blogGrid = document.getElementById('blog-grid');
                 if (blogGrid) {
-                    blogGrid.innerHTML = data.blogs.map(b => `
-                        <div class="card blog-card">
-                            <div class="card-body">
-                                <span class="tag">${escapeHtml(b.tag || 'Update')}</span>
-                                <h3>${escapeHtml(b.title)}</h3>
-                                <p>${escapeHtml(b.excerpt)}</p>
-                                <a href="#" onclick="event.preventDefault(); openBlogReaderModal(${Number(b.id)})" class="read-more">Read Post &rarr;</a>
+                    if (data.blogs.length === 0) {
+                        blogGrid.innerHTML = `
+                            <div class="card blog-card" style="grid-column: 1 / -1; text-align: center;">
+                                <div class="card-body">
+                                    <p style="margin: 0; color: var(--text-muted);">No blog posts published yet. Check back soon!</p>
+                                </div>
                             </div>
-                        </div>
-                    `).join('');
+                        `;
+                    } else {
+                        blogGrid.innerHTML = data.blogs.map(b => `
+                            <div class="card blog-card">
+                                <div class="card-body">
+                                    <span class="tag">${escapeHtml(b.tag || 'Update')}</span>
+                                    <h3>${escapeHtml(b.title)}</h3>
+                                    <p>${escapeHtml(b.excerpt)}</p>
+                                    <a href="#" onclick="event.preventDefault(); openBlogReaderModal(${Number(b.id)})" class="read-more">Read Post &rarr;</a>
+                                </div>
+                            </div>
+                        `).join('');
+                    }
                 }
             }
         }
 
-        (async function initDynamicSiteContent() {
+        async function refreshDynamicSiteContent() {
             // Apply cached content immediately if available
+            let cachedData = null;
             try {
                 const cached = localStorage.getItem('fitisamust_site_content_cache');
-                if (cached) applySiteContent(JSON.parse(cached));
+                if (cached) {
+                    cachedData = JSON.parse(cached);
+                    applySiteContent(cachedData);
+                }
             } catch (e) {}
 
-            // Fetch fresh content from server
+            // Fetch fresh content from server without HTTP/CDN caching
             try {
-                const res = await fetch(getApiUrl('/api/site-content'));
+                const res = await fetch(getApiUrl(`/api/site-content?_=${Date.now()}`), {
+                    cache: 'no-store'
+                });
                 if (res.ok) {
                     const data = await res.json();
+                    const cachedTs = Number(cachedData && cachedData.updated_at) || 0;
+                    const serverTs = Number(data && data.updated_at) || 0;
+                    // If this browser just published an edit within the last 90s and an edge node
+                    // is still propagating the update, keep the fresher published snapshot.
+                    if (cachedTs > serverTs && (Date.now() - cachedTs) < 90000) {
+                        return;
+                    }
                     applySiteContent(data);
-                    localStorage.setItem('fitisamust_site_content_cache', JSON.stringify(data));
+                    try {
+                        localStorage.setItem('fitisamust_site_content_cache', JSON.stringify(data));
+                    } catch (e) {}
                 }
             } catch (e) {
                 // Keep cached / default HTML if server is offline
             }
-        })();
+        }
+
+        refreshDynamicSiteContent();
+
+        // Refresh if returning via browser Back/Forward cache (bfcache)
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) {
+                refreshDynamicSiteContent();
+            }
+        });
+
+        // Refresh when switching back to this tab
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                refreshDynamicSiteContent();
+            }
+        });
+
+        // Sync immediately when Site Editor updates content in another tab
+        window.addEventListener('storage', (event) => {
+            if (event.key === 'fitisamust_site_content_cache' && event.newValue) {
+                try {
+                    applySiteContent(JSON.parse(event.newValue));
+                } catch (e) {}
+            }
+        });
     </script>
 </body>
 </html>
