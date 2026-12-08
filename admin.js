@@ -178,12 +178,14 @@ function applyLoadedSiteContent(data) {
         updated_at: Number(data && data.updated_at) || 0,
         settings: { ...DEFAULT_SITE_CONTENT.settings, ...((data && data.settings) || {}) },
         videos: Array.isArray(data && data.videos) ? data.videos : DEFAULT_SITE_CONTENT.videos,
-        blogs: Array.isArray(data && data.blogs) ? data.blogs : DEFAULT_SITE_CONTENT.blogs
+        blogs: Array.isArray(data && data.blogs) ? data.blogs : DEFAULT_SITE_CONTENT.blogs,
+        ebook: (data && data.ebook) || { has_ebook: false }
     };
     saveLocalCache(siteContent);
     renderVideosList();
     renderBlogsList();
     populateSettingsForm();
+    if (typeof renderEbookStatus === 'function') renderEbookStatus();
 }
 
 function showToast(message, type = 'success') {
@@ -799,5 +801,146 @@ async function handleChangeAdminPassword(e) {
         msgEl.style.background = 'rgba(239, 68, 68, 0.18)';
         msgEl.style.color = '#f87171';
         msgEl.textContent = err.message || 'Failed to update password.';
+    }
+}
+
+// --- eBOOK MANAGER ---
+
+function renderEbookStatus() {
+    const box = document.getElementById('ebook-status-box');
+    const titleInput = document.getElementById('ebook-title');
+    const urlInput = document.getElementById('ebook-external-url');
+    if (!box) return;
+
+    const ebook = siteContent.ebook || { has_ebook: false };
+    if (titleInput && ebook.title) titleInput.value = ebook.title;
+    if (urlInput) urlInput.value = ebook.external_url || '';
+
+    if (!ebook.has_ebook) {
+        box.innerHTML = `
+            <div style="padding: 18px; border-radius: 10px; background: rgba(245, 158, 11, 0.1); border: 1px dashed rgba(245, 158, 11, 0.4); color: #fbbf24;">
+                <i class="fa-solid fa-circle-exclamation"></i> No eBook is currently loaded. Upload a PDF/EPUB or paste a link on the left to make it available in the Member Portal.
+            </div>
+        `;
+        return;
+    }
+
+    const sizeMb = ebook.file_size ? ` (${(ebook.file_size / (1024 * 1024)).toFixed(2)} MB)` : '';
+    const sourceLabel = ebook.source_type === 'upload'
+        ? `Uploaded file: <strong>${escapeHtml(ebook.filename || 'ebook.pdf')}</strong>${sizeMb}`
+        : `External link: <a href="${escapeHtml(ebook.external_url || '#')}" target="_blank" style="color: #38bdf8; word-break: break-all;">${escapeHtml(ebook.external_url || '')}</a>`;
+    const adminPassword = encodeURIComponent(getAdminPassword() || '');
+    const testUrl = ebook.source_type === 'upload'
+        ? getApiUrl(`/api/ebook/download?adminPassword=${adminPassword}&view=1`)
+        : ebook.external_url;
+
+    box.innerHTML = `
+        <div style="padding: 18px; border-radius: 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35); margin-bottom: 16px;">
+            <div style="color: #34d399; font-weight: 700; margin-bottom: 8px;">
+                <i class="fa-solid fa-circle-check"></i> eBook Live for Members
+            </div>
+            <div style="color: #fff; font-size: 1.05rem; font-weight: 600; margin-bottom: 6px;">${escapeHtml(ebook.title || 'FIT IS A MUST - The Ultimate Guide')}</div>
+            <div style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.5;">${sourceLabel}</div>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a href="${escapeHtml(testUrl)}" target="_blank" class="btn btn-outline btn-sm">
+                <i class="fa-solid fa-eye"></i> Test Open / Download
+            </a>
+            <button type="button" onclick="handleRemoveEbook()" class="btn btn-outline btn-sm" style="border-color: #f87171; color: #f87171;">
+                <i class="fa-solid fa-trash"></i> Remove eBook
+            </button>
+        </div>
+    `;
+}
+
+function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const result = String(reader.result || '');
+            const commaIdx = result.indexOf(',');
+            resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Failed to read selected file.'));
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleSaveEbook(e) {
+    e.preventDefault();
+    const title = document.getElementById('ebook-title').value.trim();
+    const fileInput = document.getElementById('ebook-file-input');
+    const externalUrl = document.getElementById('ebook-external-url').value.trim();
+    const file = fileInput && fileInput.files && fileInput.files[0];
+
+    if (!file && !externalUrl) {
+        showToast('Select a file to upload or enter an external URL.', 'error');
+        return;
+    }
+    if (file && file.size > 4 * 1024 * 1024) {
+        showToast('File exceeds 4 MB limit. Host it on Google Drive/Dropbox and paste the link below.', 'error');
+        return;
+    }
+
+    const btn = document.getElementById('save-ebook-btn');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving eBook...';
+
+    try {
+        let payload = {
+            adminPassword: getAdminPassword(),
+            title,
+            externalUrl: file ? '' : externalUrl
+        };
+
+        if (file) {
+            payload.filename = file.name;
+            payload.mimeType = file.type || 'application/pdf';
+            payload.fileDataBase64 = await readFileAsBase64(file);
+        }
+
+        const res = await fetch(getApiUrl('/api/admin/ebook'), {
+            method: 'POST',
+            headers: getAdminHeaders(),
+            body: JSON.stringify(payload),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to save eBook.');
+
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
+        if (fileInput) fileInput.value = '';
+        showToast('eBook saved and live for members!');
+    } catch (err) {
+        console.error('Error saving eBook:', err);
+        showToast(err.message || 'Failed to save eBook.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+    }
+}
+
+async function handleRemoveEbook() {
+    if (!confirm('Remove the eBook from the Member Portal?')) return;
+    try {
+        const res = await fetch(getApiUrl('/api/admin/ebook'), {
+            method: 'DELETE',
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ adminPassword: getAdminPassword() }),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to remove eBook.');
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
+        showToast('eBook removed.');
+    } catch (err) {
+        showToast(err.message || 'Failed to remove eBook.', 'error');
     }
 }

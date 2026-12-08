@@ -132,6 +132,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('welcome-message').innerText = `Welcome back, ${member.name}!`;
 
+    // Load member eBook banner if an eBook has been uploaded/linked in Site Editor
+    (async function loadMemberEbook() {
+        try {
+            const res = await fetch(getApiUrl(`/api/site-content?_=${Date.now()}`), { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            const ebook = data && data.ebook;
+            if (!ebook || !ebook.has_ebook) return;
+
+            const card = document.getElementById('ebook-access-card');
+            const titleEl = document.getElementById('member-ebook-title');
+            const readBtn = document.getElementById('member-ebook-read-btn');
+            const dlBtn = document.getElementById('member-ebook-download-btn');
+            if (!card || !dlBtn) return;
+
+            if (titleEl) {
+                titleEl.innerHTML = `<i class="fa-solid fa-book-open" style="color: #fbbf24;"></i> ${ebook.title || 'FIT IS A MUST - The Ultimate Guide'}`;
+            }
+
+            if (ebook.source_type === 'upload') {
+                dlBtn.href = getApiUrl(`/api/ebook/download?memberId=${encodeURIComponent(member.id)}`);
+                if (readBtn) {
+                    readBtn.href = getApiUrl(`/api/ebook/download?memberId=${encodeURIComponent(member.id)}&view=1`);
+                    readBtn.style.display = 'inline-flex';
+                }
+            } else if (ebook.external_url) {
+                dlBtn.href = ebook.external_url;
+                if (readBtn) readBtn.style.display = 'none';
+            }
+            card.style.display = 'flex';
+        } catch (err) {
+            console.warn('Could not load eBook info:', err.message);
+        }
+    })();
+
     // Pre-built Fitness Foods Database
     const prebuiltFoods = [
         // Basics & Lean Proteins

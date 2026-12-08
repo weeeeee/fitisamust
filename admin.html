@@ -347,6 +347,9 @@
             <button class="editor-tab" id="tab-btn-settings" onclick="switchEditorTab('settings')">
                 <i class="fa-solid fa-sliders" style="color: #a855f7;"></i> Hero &amp; Social Links
             </button>
+            <button class="editor-tab" id="tab-btn-ebook" onclick="switchEditorTab('ebook')">
+                <i class="fa-solid fa-book" style="color: #f59e0b;"></i> eBook Manager
+            </button>
             <button class="editor-tab" id="tab-btn-security" onclick="switchEditorTab('security')">
                 <i class="fa-solid fa-shield-halved" style="color: #10b981;"></i> Admin Password
             </button>
@@ -531,7 +534,48 @@
             </div>
         </div>
 
-        <!-- TAB 4: SECURITY / CHANGE PASSWORD -->
+        <!-- TAB 4: eBOOK MANAGER -->
+        <div id="panel-ebook" class="editor-panel">
+            <div class="editor-grid">
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-cloud-arrow-up" style="color: #f59e0b;"></i> Load / Update eBook</h3>
+                    <p style="color: #94a3b8; font-size: 0.9rem; margin-bottom: 18px;">
+                        Upload your eBook file (PDF or EPUB, up to 4 MB) so paying members can download it in the Member Portal, or paste a link to a larger file (Google Drive, Dropbox, etc.).
+                    </p>
+                    <form id="ebook-editor-form" onsubmit="handleSaveEbook(event)">
+                        <div class="input-group">
+                            <label for="ebook-title">eBook Title</label>
+                            <input type="text" id="ebook-title" required value="FIT IS A MUST - The Ultimate Guide" placeholder="FIT IS A MUST - The Ultimate Guide" />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="ebook-file-input">Upload eBook File (PDF / EPUB, max 4 MB)</label>
+                            <input type="file" id="ebook-file-input" accept=".pdf,.epub,application/pdf,application/epub+zip" style="padding: 10px;" />
+                        </div>
+
+                        <div style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin: 10px 0;">&mdash; OR &mdash;</div>
+
+                        <div class="input-group">
+                            <label for="ebook-external-url">External Download Link (for files over 4 MB)</label>
+                            <input type="url" id="ebook-external-url" placeholder="https://drive.google.com/file/d/..." />
+                        </div>
+
+                        <button type="submit" id="save-ebook-btn" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-floppy-disk"></i> Save eBook
+                        </button>
+                    </form>
+                </div>
+
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-book-open" style="color: #38bdf8;"></i> Current eBook Status</h3>
+                    <div id="ebook-status-box" style="color: #94a3b8; padding: 14px 0;">
+                        Loading eBook status...
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 5: SECURITY / CHANGE PASSWORD -->
         <div id="panel-security" class="editor-panel">
             <div class="editor-card" style="max-width: 540px; margin: 0 auto;">
                 <h3><i class="fa-solid fa-shield-halved" style="color: #10b981;"></i> Update Master Admin Password</h3>
