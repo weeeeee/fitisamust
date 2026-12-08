@@ -855,6 +855,24 @@ function renderEbookStatus() {
     `;
 }
 
+function clearSelectedFile(kind) {
+    const input = document.getElementById(`${kind}-file-input`);
+    const btn = document.getElementById(`clear-${kind}-file-btn`);
+    if (input) input.value = '';
+    if (btn) btn.style.display = 'none';
+}
+
+function handleFileInputChange(kind) {
+    const input = document.getElementById(`${kind}-file-input`);
+    const btn = document.getElementById(`clear-${kind}-file-btn`);
+    const file = input && input.files && input.files[0];
+    if (btn) btn.style.display = file ? 'inline-flex' : 'none';
+    if (file && file.size > 4 * 1024 * 1024) {
+        showToast('File exceeds 4 MB limit. Cleared selection — paste an external URL below instead.', 'error');
+        clearSelectedFile(kind);
+    }
+}
+
 function readFileAsBase64(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -880,6 +898,7 @@ async function handleSaveEbook(e) {
         return;
     }
     if (file && file.size > 4 * 1024 * 1024) {
+        clearSelectedFile('ebook');
         showToast('File exceeds 4 MB limit. Host it on Google Drive/Dropbox and paste the link below.', 'error');
         return;
     }
@@ -916,6 +935,7 @@ async function handleSaveEbook(e) {
             await loadSiteContent();
         }
         if (fileInput) fileInput.value = '';
+        clearSelectedFile('ebook');
         showToast('eBook saved and live for members!');
     } catch (err) {
         console.error('Error saving eBook:', err);
@@ -932,10 +952,12 @@ async function handleRemoveEbook() {
         const res = await fetch(getApiUrl('/api/admin/ebook'), {
             method: 'DELETE',
             headers: getAdminHeaders(),
-            body: JSON.stringify({ adminPassword: getAdminPassword() }),
             cache: 'no-store'
         });
         const data = await parseApiResponse(res, 'Failed to remove eBook.');
+        clearSelectedFile('ebook');
+        const urlInput = document.getElementById('ebook-external-url');
+        if (urlInput) urlInput.value = '';
         if (data.siteContent) {
             applyLoadedSiteContent(data.siteContent);
         } else {
@@ -1006,6 +1028,7 @@ async function handleSaveAudiobook(e) {
         return;
     }
     if (file && file.size > 4 * 1024 * 1024) {
+        clearSelectedFile('audiobook');
         showToast('MP3 exceeds 4 MB limit. Host it externally and paste the link below.', 'error');
         return;
     }
@@ -1042,6 +1065,7 @@ async function handleSaveAudiobook(e) {
             await loadSiteContent();
         }
         if (fileInput) fileInput.value = '';
+        clearSelectedFile('audiobook');
         showToast('MP3 audio saved and live for members!');
     } catch (err) {
         console.error('Error saving MP3 audio:', err);
@@ -1058,10 +1082,12 @@ async function handleRemoveAudiobook() {
         const res = await fetch(getApiUrl('/api/admin/audiobook'), {
             method: 'DELETE',
             headers: getAdminHeaders(),
-            body: JSON.stringify({ adminPassword: getAdminPassword() }),
             cache: 'no-store'
         });
         const data = await parseApiResponse(res, 'Failed to remove MP3 audio.');
+        clearSelectedFile('audiobook');
+        const urlInput = document.getElementById('audiobook-external-url');
+        if (urlInput) urlInput.value = '';
         if (data.siteContent) {
             applyLoadedSiteContent(data.siteContent);
         } else {

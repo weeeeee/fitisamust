@@ -550,7 +550,12 @@
 
                         <div class="input-group">
                             <label for="ebook-file-input">Upload eBook File (PDF / EPUB, max 4 MB)</label>
-                            <input type="file" id="ebook-file-input" accept=".pdf,.epub,application/pdf,application/epub+zip" style="padding: 10px;" />
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="file" id="ebook-file-input" accept=".pdf,.epub,application/pdf,application/epub+zip" style="padding: 10px; flex: 1;" onchange="handleFileInputChange('ebook')" />
+                                <button type="button" id="clear-ebook-file-btn" onclick="clearSelectedFile('ebook')" class="btn btn-outline btn-sm" style="display: none; white-space: nowrap;">
+                                    <i class="fa-solid fa-xmark"></i> Clear
+                                </button>
+                            </div>
                         </div>
 
                         <div style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin: 10px 0;">&mdash; OR &mdash;</div>
@@ -588,7 +593,12 @@
 
                         <div class="input-group">
                             <label for="audiobook-file-input">Upload MP3 File (max 4 MB)</label>
-                            <input type="file" id="audiobook-file-input" accept=".mp3,audio/mpeg,audio/*" style="padding: 10px;" />
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="file" id="audiobook-file-input" accept=".mp3,audio/mpeg,audio/*" style="padding: 10px; flex: 1;" onchange="handleFileInputChange('audiobook')" />
+                                <button type="button" id="clear-audiobook-file-btn" onclick="clearSelectedFile('audiobook')" class="btn btn-outline btn-sm" style="display: none; white-space: nowrap;">
+                                    <i class="fa-solid fa-xmark"></i> Clear
+                                </button>
+                            </div>
                         </div>
 
                         <div style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin: 10px 0;">&mdash; OR &mdash;</div>
