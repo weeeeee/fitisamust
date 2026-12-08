@@ -132,38 +132,59 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('welcome-message').innerText = `Welcome back, ${member.name}!`;
 
-    // Load member eBook banner if an eBook has been uploaded/linked in Site Editor
-    (async function loadMemberEbook() {
+    // Load member eBook & MP3 audio banners if uploaded/linked in Site Editor
+    (async function loadMemberMedia() {
         try {
             const res = await fetch(getApiUrl(`/api/site-content?_=${Date.now()}`), { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
+
             const ebook = data && data.ebook;
-            if (!ebook || !ebook.has_ebook) return;
-
-            const card = document.getElementById('ebook-access-card');
-            const titleEl = document.getElementById('member-ebook-title');
-            const readBtn = document.getElementById('member-ebook-read-btn');
-            const dlBtn = document.getElementById('member-ebook-download-btn');
-            if (!card || !dlBtn) return;
-
-            if (titleEl) {
-                titleEl.innerHTML = `<i class="fa-solid fa-book-open" style="color: #fbbf24;"></i> ${ebook.title || 'FIT IS A MUST - The Ultimate Guide'}`;
-            }
-
-            if (ebook.source_type === 'upload') {
-                dlBtn.href = getApiUrl(`/api/ebook/download?memberId=${encodeURIComponent(member.id)}`);
-                if (readBtn) {
-                    readBtn.href = getApiUrl(`/api/ebook/download?memberId=${encodeURIComponent(member.id)}&view=1`);
-                    readBtn.style.display = 'inline-flex';
+            if (ebook && ebook.has_ebook) {
+                const card = document.getElementById('ebook-access-card');
+                const titleEl = document.getElementById('member-ebook-title');
+                const readBtn = document.getElementById('member-ebook-read-btn');
+                const dlBtn = document.getElementById('member-ebook-download-btn');
+                if (card && dlBtn) {
+                    if (titleEl) {
+                        titleEl.innerHTML = `<i class="fa-solid fa-book-open" style="color: #fbbf24;"></i> ${ebook.title || 'FIT IS A MUST - The Ultimate Guide'}`;
+                    }
+                    if (ebook.source_type === 'upload') {
+                        dlBtn.href = getApiUrl(`/api/ebook/download?memberId=${encodeURIComponent(member.id)}`);
+                        if (readBtn) {
+                            readBtn.href = getApiUrl(`/api/ebook/download?memberId=${encodeURIComponent(member.id)}&view=1`);
+                            readBtn.style.display = 'inline-flex';
+                        }
+                    } else if (ebook.external_url) {
+                        dlBtn.href = ebook.external_url;
+                        if (readBtn) readBtn.style.display = 'none';
+                    }
+                    card.style.display = 'flex';
                 }
-            } else if (ebook.external_url) {
-                dlBtn.href = ebook.external_url;
-                if (readBtn) readBtn.style.display = 'none';
             }
-            card.style.display = 'flex';
+
+            const audio = data && data.audiobook;
+            if (audio && audio.has_audio) {
+                const audioCard = document.getElementById('audiobook-access-card');
+                const audioTitle = document.getElementById('member-audio-title');
+                const player = document.getElementById('member-audio-player');
+                const audioDl = document.getElementById('member-audio-download-btn');
+                if (audioCard && player && audioDl) {
+                    if (audioTitle) {
+                        audioTitle.innerHTML = `<i class="fa-solid fa-headphones" style="color: #c084fc;"></i> ${audio.title || 'FIT IS A MUST - Audio Companion'}`;
+                    }
+                    if (audio.source_type === 'upload') {
+                        player.src = getApiUrl(`/api/audiobook/stream?memberId=${encodeURIComponent(member.id)}`);
+                        audioDl.href = getApiUrl(`/api/audiobook/stream?memberId=${encodeURIComponent(member.id)}&download=1`);
+                    } else if (audio.external_url) {
+                        player.src = audio.external_url;
+                        audioDl.href = audio.external_url;
+                    }
+                    audioCard.style.display = 'flex';
+                }
+            }
         } catch (err) {
-            console.warn('Could not load eBook info:', err.message);
+            console.warn('Could not load eBook/audio info:', err.message);
         }
     })();
 

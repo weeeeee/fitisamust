@@ -348,7 +348,7 @@
                 <i class="fa-solid fa-sliders" style="color: #a855f7;"></i> Hero &amp; Social Links
             </button>
             <button class="editor-tab" id="tab-btn-ebook" onclick="switchEditorTab('ebook')">
-                <i class="fa-solid fa-book" style="color: #f59e0b;"></i> eBook Manager
+                <i class="fa-solid fa-book" style="color: #f59e0b;"></i> eBook &amp; Audio
             </button>
             <button class="editor-tab" id="tab-btn-security" onclick="switchEditorTab('security')">
                 <i class="fa-solid fa-shield-halved" style="color: #10b981;"></i> Admin Password
@@ -570,6 +570,44 @@
                     <h3><i class="fa-solid fa-book-open" style="color: #38bdf8;"></i> Current eBook Status</h3>
                     <div id="ebook-status-box" style="color: #94a3b8; padding: 14px 0;">
                         Loading eBook status...
+                    </div>
+                </div>
+            </div>
+
+            <div class="editor-grid" style="margin-top: 24px;">
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-headphones" style="color: #a855f7;"></i> Load / Update MP3 Audio</h3>
+                    <p style="color: #94a3b8; font-size: 0.9rem; margin-bottom: 18px;">
+                        Upload an MP3 audio file (up to 4 MB) to accompany the book, or paste a direct MP3 link for larger audiobooks.
+                    </p>
+                    <form id="audiobook-editor-form" onsubmit="handleSaveAudiobook(event)">
+                        <div class="input-group">
+                            <label for="audiobook-title">Audio Title</label>
+                            <input type="text" id="audiobook-title" required value="FIT IS A MUST - Audio Companion" placeholder="FIT IS A MUST - Audio Companion" />
+                        </div>
+
+                        <div class="input-group">
+                            <label for="audiobook-file-input">Upload MP3 File (max 4 MB)</label>
+                            <input type="file" id="audiobook-file-input" accept=".mp3,audio/mpeg,audio/*" style="padding: 10px;" />
+                        </div>
+
+                        <div style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin: 10px 0;">&mdash; OR &mdash;</div>
+
+                        <div class="input-group">
+                            <label for="audiobook-external-url">External MP3 / Audio Link (for files over 4 MB)</label>
+                            <input type="url" id="audiobook-external-url" placeholder="https://example.com/audiobook.mp3" />
+                        </div>
+
+                        <button type="submit" id="save-audiobook-btn" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-floppy-disk"></i> Save MP3 Audio
+                        </button>
+                    </form>
+                </div>
+
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-volume-high" style="color: #38bdf8;"></i> Current MP3 Audio Status</h3>
+                    <div id="audiobook-status-box" style="color: #94a3b8; padding: 14px 0;">
+                        Loading audio status...
                     </div>
                 </div>
             </div>

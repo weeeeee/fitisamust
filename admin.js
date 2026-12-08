@@ -179,13 +179,15 @@ function applyLoadedSiteContent(data) {
         settings: { ...DEFAULT_SITE_CONTENT.settings, ...((data && data.settings) || {}) },
         videos: Array.isArray(data && data.videos) ? data.videos : DEFAULT_SITE_CONTENT.videos,
         blogs: Array.isArray(data && data.blogs) ? data.blogs : DEFAULT_SITE_CONTENT.blogs,
-        ebook: (data && data.ebook) || { has_ebook: false }
+        ebook: (data && data.ebook) || { has_ebook: false },
+        audiobook: (data && data.audiobook) || { has_audio: false }
     };
     saveLocalCache(siteContent);
     renderVideosList();
     renderBlogsList();
     populateSettingsForm();
     if (typeof renderEbookStatus === 'function') renderEbookStatus();
+    if (typeof renderAudiobookStatus === 'function') renderAudiobookStatus();
 }
 
 function showToast(message, type = 'success') {
@@ -942,5 +944,131 @@ async function handleRemoveEbook() {
         showToast('eBook removed.');
     } catch (err) {
         showToast(err.message || 'Failed to remove eBook.', 'error');
+    }
+}
+
+// --- MP3 AUDIO MANAGER ---
+
+function renderAudiobookStatus() {
+    const box = document.getElementById('audiobook-status-box');
+    const titleInput = document.getElementById('audiobook-title');
+    const urlInput = document.getElementById('audiobook-external-url');
+    if (!box) return;
+
+    const audio = siteContent.audiobook || { has_audio: false };
+    if (titleInput && audio.title) titleInput.value = audio.title;
+    if (urlInput) urlInput.value = audio.external_url || '';
+
+    if (!audio.has_audio) {
+        box.innerHTML = `
+            <div style="padding: 18px; border-radius: 10px; background: rgba(168, 85, 247, 0.1); border: 1px dashed rgba(168, 85, 247, 0.4); color: #d8b4fe;">
+                <i class="fa-solid fa-circle-exclamation"></i> No MP3 audio is currently loaded. Upload an MP3 or paste an audio link on the left.
+            </div>
+        `;
+        return;
+    }
+
+    const sizeMb = audio.file_size ? ` (${(audio.file_size / (1024 * 1024)).toFixed(2)} MB)` : '';
+    const sourceLabel = audio.source_type === 'upload'
+        ? `Uploaded MP3: <strong>${escapeHtml(audio.filename || 'audio.mp3')}</strong>${sizeMb}`
+        : `External link: <a href="${escapeHtml(audio.external_url || '#')}" target="_blank" style="color: #38bdf8; word-break: break-all;">${escapeHtml(audio.external_url || '')}</a>`;
+    const adminPassword = encodeURIComponent(getAdminPassword() || '');
+    const streamUrl = audio.source_type === 'upload'
+        ? getApiUrl(`/api/audiobook/stream?adminPassword=${adminPassword}`)
+        : audio.external_url;
+
+    box.innerHTML = `
+        <div style="padding: 18px; border-radius: 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35); margin-bottom: 16px;">
+            <div style="color: #34d399; font-weight: 700; margin-bottom: 8px;">
+                <i class="fa-solid fa-circle-check"></i> MP3 Audio Live for Members
+            </div>
+            <div style="color: #fff; font-size: 1.05rem; font-weight: 600; margin-bottom: 6px;">${escapeHtml(audio.title || 'FIT IS A MUST - Audio Companion')}</div>
+            <div style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.5; margin-bottom: 12px;">${sourceLabel}</div>
+            <audio controls style="width: 100%; height: 38px;" src="${escapeHtml(streamUrl)}"></audio>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" onclick="handleRemoveAudiobook()" class="btn btn-outline btn-sm" style="border-color: #f87171; color: #f87171;">
+                <i class="fa-solid fa-trash"></i> Remove MP3 Audio
+            </button>
+        </div>
+    `;
+}
+
+async function handleSaveAudiobook(e) {
+    e.preventDefault();
+    const title = document.getElementById('audiobook-title').value.trim();
+    const fileInput = document.getElementById('audiobook-file-input');
+    const externalUrl = document.getElementById('audiobook-external-url').value.trim();
+    const file = fileInput && fileInput.files && fileInput.files[0];
+
+    if (!file && !externalUrl) {
+        showToast('Select an MP3 file to upload or enter an audio URL.', 'error');
+        return;
+    }
+    if (file && file.size > 4 * 1024 * 1024) {
+        showToast('MP3 exceeds 4 MB limit. Host it externally and paste the link below.', 'error');
+        return;
+    }
+
+    const btn = document.getElementById('save-audiobook-btn');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving MP3...';
+
+    try {
+        let payload = {
+            adminPassword: getAdminPassword(),
+            title,
+            externalUrl: file ? '' : externalUrl
+        };
+
+        if (file) {
+            payload.filename = file.name;
+            payload.mimeType = file.type || 'audio/mpeg';
+            payload.fileDataBase64 = await readFileAsBase64(file);
+        }
+
+        const res = await fetch(getApiUrl('/api/admin/audiobook'), {
+            method: 'POST',
+            headers: getAdminHeaders(),
+            body: JSON.stringify(payload),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to save MP3 audio.');
+
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
+        if (fileInput) fileInput.value = '';
+        showToast('MP3 audio saved and live for members!');
+    } catch (err) {
+        console.error('Error saving MP3 audio:', err);
+        showToast(err.message || 'Failed to save MP3 audio.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+    }
+}
+
+async function handleRemoveAudiobook() {
+    if (!confirm('Remove the MP3 audio from the Member Portal?')) return;
+    try {
+        const res = await fetch(getApiUrl('/api/admin/audiobook'), {
+            method: 'DELETE',
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ adminPassword: getAdminPassword() }),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to remove MP3 audio.');
+        if (data.siteContent) {
+            applyLoadedSiteContent(data.siteContent);
+        } else {
+            await loadSiteContent();
+        }
+        showToast('MP3 audio removed.');
+    } catch (err) {
+        showToast(err.message || 'Failed to remove MP3 audio.', 'error');
     }
 }
