@@ -311,7 +311,7 @@
                     const data = await safeJsonParse(response);
                     
                     if (!response.ok) {
-                        throw new Error(data.error || 'Failed to initialize checkout');
+                        throw new Error(data.error || data.errorMessage || data.message || 'Failed to initialize checkout');
                     }
                     
                     // Redirect to Stripe Checkout

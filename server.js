@@ -3,8 +3,16 @@
 require('dotenv').config();
 const path = require('path');
 const express = require('express');
-const app = require('./lib/app');
 
+if (!process.env.TURSO_DATABASE_URL) {
+    const { createClient } = require('@libsql/client');
+    const db = require('./lib/db');
+    const localUrl = 'file:' + path.join(__dirname, 'database.sqlite').replace(/\\/g, '/');
+    db.setClient(createClient({ url: localUrl, intMode: 'number' }), false);
+    console.log(`Database: ${localUrl}`);
+}
+
+const app = require('./lib/app');
 const PORT = process.env.PORT || 3001;
 
 app.use(express.static(path.join(__dirname)));
