@@ -3,4 +3,6 @@
 const serverless = require('serverless-http');
 const app = require('../../lib/app');
 
-module.exports.handler = serverless(app);
+module.exports.handler = serverless(app, {
+    binary: ['application/pdf', 'application/epub+zip', 'audio/*', 'image/*', 'application/octet-stream']
+});
