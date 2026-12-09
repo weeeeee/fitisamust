@@ -1098,3 +1098,114 @@ async function handleRemoveAudiobook() {
         showToast(err.message || 'Failed to remove MP3 audio.', 'error');
     }
 }
+
+// --- 1-CLICK DATABASE.SQLITE IMPORT ---
+
+function loadSqlJsLibrary() {
+    if (window.initSqlJs) return Promise.resolve(window.initSqlJs);
+    return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js';
+        script.onload = () => resolve(window.initSqlJs);
+        script.onerror = () => reject(new Error('Failed to load SQLite reader library from CDN.'));
+        document.head.appendChild(script);
+    });
+}
+
+async function handleImportDatabase(e) {
+    e.preventDefault();
+    const fileInput = document.getElementById('sqlite-import-file');
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    const statusBox = document.getElementById('import-db-status');
+    const btn = document.getElementById('import-db-btn');
+
+    if (!file) {
+        showToast('Please select your database.sqlite file first.', 'error');
+        return;
+    }
+
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+    statusBox.style.display = 'block';
+    statusBox.innerHTML = '<div>Reading <strong>' + escapeHtml(file.name) + '</strong>...</div>';
+
+    const logLine = (html) => {
+        statusBox.innerHTML += `<div>${html}</div>`;
+        statusBox.scrollTop = statusBox.scrollHeight;
+    };
+
+    try {
+        const initSqlJs = await loadSqlJsLibrary();
+        const SQL = await initSqlJs({
+            locateFile: (f) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}`
+        });
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const sqliteDb = new SQL.Database(buf);
+
+        const tables = [
+            'members',
+            'intake_profiles',
+            'goals',
+            'food_logs',
+            'weight_logs',
+            'member_integrations',
+            'forum_threads',
+            'forum_replies',
+            'site_settings',
+            'site_videos',
+            'site_blogs',
+            'global_foods'
+        ];
+
+        const CHUNK_SIZE = 250;
+        for (const table of tables) {
+            let result;
+            try {
+                result = sqliteDb.exec(`SELECT * FROM "${table}"`);
+            } catch {
+                logLine(`<span style="color:#94a3b8;">• ${table}: not in file (skipped)</span>`);
+                continue;
+            }
+            if (!result || result.length === 0 || result[0].values.length === 0) {
+                logLine(`<span style="color:#94a3b8;">• ${table}: 0 rows (skipped)</span>`);
+                continue;
+            }
+
+            const { columns, values } = result[0];
+            const rows = values.map((vals) => {
+                const obj = {};
+                columns.forEach((col, i) => {
+                    obj[col] = vals[i];
+                });
+                return obj;
+            });
+
+            let lastTotal = rows.length;
+            for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+                const chunk = rows.slice(i, i + CHUNK_SIZE);
+                const res = await fetch(getApiUrl('/api/admin/import-database'), {
+                    method: 'POST',
+                    headers: getAdminHeaders(),
+                    body: JSON.stringify({ table, rows: chunk }),
+                    cache: 'no-store'
+                });
+                const data = await parseApiResponse(res, `Failed to import ${table}.`);
+                lastTotal = data.total;
+            }
+            logLine(`<span style="color:#34d399;">✓ ${table}: imported ${rows.length} rows (Turso total: ${lastTotal})</span>`);
+        }
+
+        sqliteDb.close();
+        await loadSiteContent();
+        logLine('<div style="margin-top:8px; color:#38bdf8; font-weight:700;">All done! Your members can now log in.</div>');
+        showToast('Database imported to Turso!');
+    } catch (err) {
+        console.error('Database import error:', err);
+        logLine(`<span style="color:#f87171;">✗ Error: ${escapeHtml(err.message)}</span>`);
+        showToast(err.message || 'Database import failed.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+    }
+}
