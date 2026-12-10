@@ -47,11 +47,13 @@ window.connectWithTerra = async function(provider) {
         });
         const data = await safeJsonParse(res);
         if (!res.ok || !data.url) {
-            throw new Error(data.error || 'Could not start Terra auto-sync.');
+            // Fall back to the free webhook / file-import / manual-sync drawer instead of showing a Terra error
+            openHealthSetup(provider || 'Apple Health');
+            return;
         }
         window.location.href = data.url;
     } catch (err) {
-        alert(err.message);
+        openHealthSetup(provider || 'Apple Health');
     } finally {
         if (btn) {
             btn.disabled = false;
