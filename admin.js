@@ -1255,11 +1255,38 @@ function renderMembersList() {
                         <button type="button" id="resend-btn-${Number(m.id)}" onclick="handleResendMemberEmail(${Number(m.id)})" class="btn btn-outline btn-sm" style="white-space: nowrap;">
                             <i class="fa-solid fa-envelope"></i> Resend Welcome Email
                         </button>
+                        <button type="button" id="delete-member-btn-${Number(m.id)}" onclick="handleDeleteMember(${Number(m.id)}, '${escapeHtml(m.email).replace(/'/g, "\\'")}')" class="action-btn delete" title="Delete Member">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
                     </div>
                 </div>
             </div>
         `;
     }).join('');
+}
+
+async function handleDeleteMember(memberId, email) {
+    if (!confirm(`Delete member "${email}" and all of their logs? This cannot be undone.`)) return;
+    const btn = document.getElementById(`delete-member-btn-${memberId}`);
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch(getApiUrl(`/api/admin/members/${memberId}`), {
+            method: 'DELETE',
+            headers: getAdminHeaders(),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to delete member.');
+        if (Array.isArray(data.members)) {
+            adminMembersCache = data.members;
+            renderMembersList();
+        } else {
+            await loadAdminMembers();
+        }
+        showToast(data.message || 'Member deleted.');
+    } catch (err) {
+        showToast(err.message || 'Failed to delete member.', 'error');
+        if (btn) btn.disabled = false;
+    }
 }
 
 async function handleResendMemberEmail(memberId) {
