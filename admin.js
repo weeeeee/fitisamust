@@ -225,6 +225,7 @@ function checkAdminGate() {
     } else {
         if (gateModal) gateModal.style.display = 'none';
         loadSiteContent();
+        loadAdminMembers();
     }
 }
 
@@ -258,6 +259,7 @@ async function handleAdminUnlock(e) {
         pwdInput.value = '';
         document.getElementById('admin-gate-modal').style.display = 'none';
         loadSiteContent();
+        loadAdminMembers();
     } catch (err) {
         // Offline / local fallback check only when running locally and backend is unreachable
         const customLocalPwd = localStorage.getItem('fitisamust_local_admin_pwd') || 'Password123!';
@@ -296,6 +298,7 @@ function switchEditorTab(tabName) {
     const activePanel = document.getElementById(`panel-${tabName}`);
     if (activeBtn) activeBtn.classList.add('active');
     if (activePanel) activePanel.classList.add('active');
+    if (tabName === 'members') loadAdminMembers();
 }
 
 async function loadSiteContent() {
@@ -979,6 +982,7 @@ async function handleSaveEbook(e) {
     }
 }
 
+
 async function handleRemoveEbook() {
     if (!confirm('Remove the eBook from the Member Portal?')) return;
     try {
@@ -1109,6 +1113,7 @@ async function handleSaveAudiobook(e) {
     }
 }
 
+
 async function handleRemoveAudiobook() {
     if (!confirm('Remove the MP3 audio from the Member Portal?')) return;
     try {
@@ -1232,6 +1237,7 @@ async function handleImportDatabase(e) {
         sqliteDb.close();
         await loadSiteContent();
         logLine('<div style="margin-top:8px; color:#38bdf8; font-weight:700;">All done! Your members can now log in.</div>');
+        loadAdminMembers();
         showToast('Database imported to Turso!');
     } catch (err) {
         console.error('Database import error:', err);
@@ -1240,5 +1246,129 @@ async function handleImportDatabase(e) {
     } finally {
         btn.disabled = false;
         btn.innerHTML = originalHtml;
+    }
+}
+
+// --- MEMBERS LIST & RESEND WELCOME EMAIL ---
+
+let adminMembersCache = [];
+
+async function loadAdminMembers() {
+    const listEl = document.getElementById('admin-members-list');
+    if (!getAdminPassword()) return;
+    try {
+        const res = await fetch(getApiUrl(`/api/admin/members?_=${Date.now()}`), {
+            headers: getAdminHeaders(),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to load members.');
+        adminMembersCache = Array.isArray(data.members) ? data.members : [];
+        renderMembersList();
+    } catch (err) {
+        if (listEl) {
+            listEl.innerHTML = `<p style="color: #f87171; text-align: center; padding: 20px 0;">${escapeHtml(err.message || 'Could not load members.')}</p>`;
+        }
+    }
+}
+
+function renderMembersList() {
+    const listEl = document.getElementById('admin-members-list');
+    const badgeEl = document.getElementById('member-count-badge');
+    const searchEl = document.getElementById('member-search-input');
+    if (badgeEl) badgeEl.textContent = adminMembersCache.length;
+    if (!listEl) return;
+
+    const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+    const filtered = q
+        ? adminMembersCache.filter((m) =>
+            String(m.name || '').toLowerCase().includes(q) ||
+            String(m.email || '').toLowerCase().includes(q)
+        )
+        : adminMembersCache;
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = '<p style="color: #94a3b8; text-align: center; padding: 24px 0;">No members found.</p>';
+        return;
+    }
+
+    listEl.innerHTML = filtered.map((m) => {
+        const dateStr = formatBlogDate(m.purchase_date, { month: 'short', day: 'numeric', year: 'numeric' });
+        const statusBadge = m.requires_password_change
+            ? '<span style="font-size:0.72rem; padding:2px 8px; border-radius:999px; background:rgba(245,158,11,0.18); color:#fbbf24;">Temp Password</span>'
+            : '<span style="font-size:0.72rem; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.18); color:#34d399;">Active</span>';
+        return `
+            <div class="item-row">
+                <div class="item-row-header" style="align-items: center;">
+                    <div>
+                        <div style="color: #fff; font-weight: 600;">${escapeHtml(m.name || 'Member')} ${statusBadge}</div>
+                        <div style="color: #38bdf8; font-size: 0.88rem; word-break: break-all;">${escapeHtml(m.email)}</div>
+                        ${dateStr ? `<div style="color: #94a3b8; font-size: 0.78rem; margin-top: 2px;">Joined ${escapeHtml(dateStr)}</div>` : ''}
+                    </div>
+                    <div class="item-actions">
+                        <button type="button" id="resend-btn-${Number(m.id)}" onclick="handleResendMemberEmail(${Number(m.id)})" class="btn btn-outline btn-sm" style="white-space: nowrap;">
+                            <i class="fa-solid fa-envelope"></i> Resend Welcome Email
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function handleResendMemberEmail(memberId) {
+    const btn = document.getElementById(`resend-btn-${memberId}`);
+    const orig = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+    }
+    try {
+        const res = await fetch(getApiUrl(`/api/admin/members/${memberId}/resend-welcome`), {
+            method: 'POST',
+            headers: getAdminHeaders(),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to resend welcome email.');
+        showToast(data.message || 'Welcome email sent!');
+        await loadAdminMembers();
+    } catch (err) {
+        showToast(err.message || 'Failed to resend welcome email.', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    }
+}
+
+async function handleAddMember(e) {
+    e.preventDefault();
+    const name = document.getElementById('new-member-name').value.trim();
+    const email = document.getElementById('new-member-email').value.trim();
+    const btn = document.getElementById('add-member-btn');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Adding...';
+    try {
+        const res = await fetch(getApiUrl('/api/admin/members'), {
+            method: 'POST',
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ name, email }),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to add member.');
+        if (Array.isArray(data.members)) {
+            adminMembersCache = data.members;
+            renderMembersList();
+        } else {
+            await loadAdminMembers();
+        }
+        document.getElementById('add-member-form').reset();
+        showToast(data.message || 'Member added!', data.emailSent ? 'success' : 'warning');
+    } catch (err) {
+        showToast(err.message || 'Failed to add member.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
     }
 }

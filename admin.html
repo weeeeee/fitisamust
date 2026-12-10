@@ -350,6 +350,9 @@
             <button class="editor-tab" id="tab-btn-ebook" onclick="switchEditorTab('ebook')">
                 <i class="fa-solid fa-book" style="color: #f59e0b;"></i> eBook &amp; Audio
             </button>
+            <button class="editor-tab" id="tab-btn-members" onclick="switchEditorTab('members')">
+                <i class="fa-solid fa-users" style="color: #ec4899;"></i> Members (<span id="member-count-badge">0</span>)
+            </button>
             <button class="editor-tab" id="tab-btn-database" onclick="switchEditorTab('database')">
                 <i class="fa-solid fa-database" style="color: #38bdf8;"></i> Import Database
             </button>
@@ -626,7 +629,47 @@
             </div>
         </div>
 
-        <!-- TAB 5: IMPORT DATABASE -->
+        <!-- TAB 5: MEMBERS & RESEND EMAILS -->
+        <div id="panel-members" class="editor-panel">
+            <div class="editor-grid">
+                <div class="editor-card">
+                    <h3><i class="fa-solid fa-user-plus" style="color: #ec4899;"></i> Add Member &amp; Send Welcome Email</h3>
+                    <p style="color: #94a3b8; font-size: 0.9rem; margin-bottom: 18px;">
+                        Manually grant a subscriber member access and email them a temporary login password.
+                    </p>
+                    <form id="add-member-form" onsubmit="handleAddMember(event)">
+                        <div class="input-group">
+                            <label for="new-member-name">Full Name</label>
+                            <input type="text" id="new-member-name" required placeholder="e.g. Jane Doe" />
+                        </div>
+                        <div class="input-group">
+                            <label for="new-member-email">Email Address</label>
+                            <input type="email" id="new-member-email" required placeholder="jane@example.com" />
+                        </div>
+                        <button type="submit" id="add-member-btn" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-paper-plane"></i> Add Member &amp; Send Email
+                        </button>
+                    </form>
+                </div>
+
+                <div class="editor-card">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
+                        <h3 style="margin: 0;"><i class="fa-solid fa-users" style="color: #38bdf8;"></i> Subscribers &amp; Members</h3>
+                        <button type="button" onclick="loadAdminMembers()" class="btn btn-outline btn-sm">
+                            <i class="fa-solid fa-rotate"></i> Refresh
+                        </button>
+                    </div>
+                    <div class="input-group" style="margin-bottom: 14px;">
+                        <input type="text" id="member-search-input" oninput="renderMembersList()" placeholder="Search by name or email..." />
+                    </div>
+                    <div id="admin-members-list" class="item-list" style="max-height: 460px; overflow-y: auto;">
+                        <p style="color: #94a3b8; text-align: center; padding: 30px 0;">Loading members...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 6: IMPORT DATABASE -->
         <div id="panel-database" class="editor-panel">
             <div class="editor-card" style="max-width: 640px; margin: 0 auto;">
                 <h3><i class="fa-solid fa-database" style="color: #38bdf8;"></i> Import <code>database.sqlite</code> to Hosted Turso DB</h3>
