@@ -30,6 +30,36 @@ window.currentFoodLogs = [];
 window.currentWeightLogs = [];
 window.lastSelectedMeal = localStorage.getItem('fitisamust_last_meal') || 'Breakfast';
 
+window.connectWithTerra = async function(provider) {
+    const memberId = window.currentMemberId || (JSON.parse(localStorage.getItem('fitisamust_member') || '{}').id);
+    if (!memberId) return;
+    const btn = document.getElementById('btn-terra-autosync');
+    const orig = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Connecting...';
+    }
+    try {
+        const res = await fetch(getApiUrl('/api/integrations/terra/widget'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ memberId, provider })
+        });
+        const data = await safeJsonParse(res);
+        if (!res.ok || !data.url) {
+            throw new Error(data.error || 'Could not start Terra auto-sync.');
+        }
+        window.location.href = data.url;
+    } catch (err) {
+        alert(err.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    }
+};
+
 window.deleteActivity = async function(id) {
     if (!confirm('Delete this activity entry?')) return;
     try {
@@ -424,6 +454,24 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // Background auto-sync via Terra for any connected providers on dashboard load
+    (async function autoSyncTerraOnLoad() {
+        try {
+            const res = await fetch(getApiUrl('/api/integrations/terra/sync'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ memberId: member.id })
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.synced > 0 && window.triggerDashboardReload) {
+                await window.triggerDashboardReload();
+            }
+        } catch (err) {
+            console.warn('Terra background sync notice:', err.message);
+        }
+    })();
 
     // Pre-built Fitness Foods Database
     const prebuiltFoods = [
