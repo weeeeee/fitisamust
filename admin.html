@@ -655,9 +655,14 @@
                 <div class="editor-card">
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
                         <h3 style="margin: 0;"><i class="fa-solid fa-users" style="color: #38bdf8;"></i> Subscribers &amp; Members</h3>
-                        <button type="button" onclick="loadAdminMembers()" class="btn btn-outline btn-sm">
-                            <i class="fa-solid fa-rotate"></i> Refresh
-                        </button>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" id="sync-stripe-btn" onclick="handleSyncStripeBuyers()" class="btn btn-primary btn-sm">
+                                <i class="fa-brands fa-stripe-s"></i> Sync from Stripe
+                            </button>
+                            <button type="button" onclick="loadAdminMembers()" class="btn btn-outline btn-sm">
+                                <i class="fa-solid fa-rotate"></i> Refresh
+                            </button>
+                        </div>
                     </div>
                     <div class="input-group" style="margin-bottom: 14px;">
                         <input type="text" id="member-search-input" oninput="renderMembersList()" placeholder="Search by name or email..." />

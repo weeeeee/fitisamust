@@ -1372,3 +1372,35 @@ async function handleAddMember(e) {
         btn.innerHTML = orig;
     }
 }
+
+async function handleSyncStripeBuyers() {
+    const btn = document.getElementById('sync-stripe-btn');
+    const orig = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing...';
+    }
+    try {
+        const res = await fetch(getApiUrl('/api/admin/sync-stripe-buyers'), {
+            method: 'POST',
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ sendEmails: true }),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to sync buyers from Stripe.');
+        if (Array.isArray(data.members)) {
+            adminMembersCache = data.members;
+            renderMembersList();
+        } else {
+            await loadAdminMembers();
+        }
+        showToast(data.message || 'Stripe sync complete!');
+    } catch (err) {
+        showToast(err.message || 'Failed to sync buyers from Stripe.', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    }
+}
