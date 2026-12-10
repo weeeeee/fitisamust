@@ -40,189 +40,6 @@ window.deleteActivity = async function(id) {
     }
 };
 
-let activeHealthProvider = 'Google Fit / Health Connect';
-
-window.openHealthSetup = function(provider) {
-    activeHealthProvider = provider;
-    const drawer = document.getElementById('health-setup-drawer');
-    const title = document.getElementById('health-setup-title');
-    const instructions = document.getElementById('health-setup-instructions');
-    const urlInput = document.getElementById('health-webhook-url');
-    const msgEl = document.getElementById('health-import-msg');
-    if (msgEl) msgEl.style.display = 'none';
-
-    const memberId = window.currentMemberId || (JSON.parse(localStorage.getItem('fitisamust_member') || '{}').id) || '';
-    const origin = window.location.origin && window.location.origin.startsWith('http') ? window.location.origin : 'https://fitisamust.com';
-
-    let endpoint = `/api/webhooks/google-health?memberId=${memberId}`;
-    let help = 'Send weight, steps, and sleep JSON from Android Health Connect (via Tasker, HTTP Shortcuts, or Terra/Webhook bridge) to this URL, or import a Google Takeout / Health Connect JSON file below.';
-    if (provider === 'Garmin Connect') {
-        endpoint = `/api/webhooks/garmin?memberId=${memberId}`;
-        help = 'Connect Garmin Connect via your webhook bridge (or Garmin Health API) using this URL for automatic weight, steps, and sleep sync—or import a Garmin Connect CSV/JSON export below.';
-    } else if (provider === 'Apple Health') {
-        endpoint = `/api/webhooks/apple-health?memberId=${memberId}`;
-        help = 'On iPhone, create an Apple Shortcut with "Get Contents of URL" (POST JSON with {"weight": 175, "steps": 8500, "sleepHours": 7.5}) to this URL—or export your Apple Health data (export.xml) and upload it below.';
-    }
-
-    if (title) title.textContent = `Connect ${provider}`;
-    if (instructions) instructions.textContent = help;
-    if (urlInput) urlInput.value = `${origin}${endpoint}`;
-    if (drawer) drawer.style.display = 'block';
-};
-
-window.copyHealthWebhookUrl = function() {
-    const input = document.getElementById('health-webhook-url');
-    if (!input) return;
-    navigator.clipboard?.writeText(input.value);
-    alert('Webhook URL copied!');
-};
-
-window.markHealthProviderConnected = async function() {
-    const memberId = window.currentMemberId || (JSON.parse(localStorage.getItem('fitisamust_member') || '{}').id);
-    if (!memberId) return;
-    try {
-        const res = await fetch(getApiUrl('/api/integrations/connect'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ memberId, provider: activeHealthProvider })
-        });
-        if (res.ok && window.triggerDashboardReload) {
-            await window.triggerDashboardReload();
-            alert(`${activeHealthProvider} marked as connected!`);
-        }
-    } catch (err) {
-        alert('Failed to connect provider.');
-    }
-};
-
-function parseHealthExportText(text, fileName) {
-    const byDate = new Map();
-    const ensure = (date) => {
-        if (!byDate.has(date)) byDate.set(date, { date });
-        return byDate.get(date);
-    };
-
-    if (fileName.endsWith('.json')) {
-        const json = JSON.parse(text);
-        const arr = Array.isArray(json) ? json : (json.entries || json.data || [json]);
-        for (const r of arr) {
-            const date = String(r.date || r.log_date || r.calendarDate || '').slice(0, 10);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-            const entry = ensure(date);
-            if (r.weight || r.weight_lbs) entry.weight = Number(r.weight || r.weight_lbs);
-            if (r.steps !== undefined || r.totalSteps !== undefined) entry.steps = Number(r.steps ?? r.totalSteps);
-            if (r.sleepHours !== undefined || r.sleep_hours !== undefined) entry.sleepHours = Number(r.sleepHours ?? r.sleep_hours);
-            else if (r.sleepInSeconds) entry.sleepHours = Number(r.sleepInSeconds) / 3600;
-        }
-    } else if (fileName.endsWith('.xml')) {
-        // Apple Health export.xml parser for Weight, Steps, and SleepAnalysis
-        const recordRe = /<Record\s+([^>]+?)\/?>(?:<\/Record>)?/g;
-        let m;
-        while ((m = recordRe.exec(text)) !== null) {
-            const attrs = m[1];
-            const typeMatch = attrs.match(/type="([^"]+)"/);
-            const startMatch = attrs.match(/startDate="(\d{4}-\d{2}-\d{2})/);
-            if (!typeMatch || !startMatch) continue;
-            const type = typeMatch[1];
-            const date = startMatch[1];
-
-            if (type === 'HKQuantityTypeIdentifierBodyMass') {
-                const valM = attrs.match(/value="([\d.]+)"/);
-                const unitM = attrs.match(/unit="([^"]+)"/);
-                if (valM) {
-                    let w = parseFloat(valM[1]);
-                    if (unitM && unitM[1].toLowerCase().includes('kg')) w *= 2.20462;
-                    ensure(date).weight = parseFloat(w.toFixed(1));
-                }
-            } else if (type === 'HKQuantityTypeIdentifierStepCount') {
-                const valM = attrs.match(/value="([\d.]+)"/);
-                if (valM) {
-                    const e = ensure(date);
-                    e.steps = (e.steps || 0) + Math.round(parseFloat(valM[1]));
-                }
-            } else if (type === 'HKCategoryTypeIdentifierSleepAnalysis') {
-                const endM = attrs.match(/endDate="([^"]+)"/);
-                const sFull = attrs.match(/startDate="([^"]+)"/);
-                const valM = attrs.match(/value="([^"]+)"/);
-                if (endM && sFull && (!valM || !valM[1].includes('InBed'))) {
-                    const hrs = (new Date(endM[1]) - new Date(sFull[1])) / 3600000;
-                    if (hrs > 0 && hrs < 24) {
-                        const e = ensure(date);
-                        e.sleepHours = parseFloat(((e.sleepHours || 0) + hrs).toFixed(2));
-                    }
-                }
-            }
-        }
-    } else if (fileName.endsWith('.csv')) {
-        const lines = text.split(/\r?\n/).filter(Boolean);
-        if (lines.length > 1) {
-            const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/["']/g, ''));
-            for (let i = 1; i < lines.length; i++) {
-                const cols = lines[i].split(',').map(c => c.trim().replace(/["']/g, ''));
-                const row = {};
-                headers.forEach((h, idx) => { row[h] = cols[idx]; });
-                const dateStr = row.date || row.day || row.calendardate || '';
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-                const entry = ensure(dateStr);
-                const w = parseFloat(row.weight || row['weight (lbs)'] || row.lbs);
-                const s = parseInt(row.steps || row['actual steps'] || row['total steps'], 10);
-                const sl = parseFloat(row.sleep || row.sleep_hours || row['sleep (hrs)'] || row['sleep duration']);
-                if (!isNaN(w) && w > 0) entry.weight = w;
-                if (!isNaN(s) && s >= 0) entry.steps = s;
-                if (!isNaN(sl) && sl >= 0) entry.sleepHours = sl;
-            }
-        }
-    }
-
-    return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
-}
-
-window.handleHealthFileImport = async function() {
-    const input = document.getElementById('health-import-file');
-    const btn = document.getElementById('health-import-btn');
-    const msgEl = document.getElementById('health-import-msg');
-    const file = input && input.files && input.files[0];
-    if (!file) {
-        alert('Please choose an Apple Health (.xml), Garmin (.csv), or JSON file first.');
-        return;
-    }
-
-    const memberId = window.currentMemberId || (JSON.parse(localStorage.getItem('fitisamust_member') || '{}').id);
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
-    msgEl.style.display = 'none';
-
-    try {
-        const text = await file.text();
-        const entries = parseHealthExportText(text, file.name.toLowerCase());
-        if (entries.length === 0) {
-            throw new Error('No weight, steps, or sleep records found in that file.');
-        }
-
-        const res = await fetch(getApiUrl('/api/integrations/import-health'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ memberId, provider: activeHealthProvider, entries })
-        });
-        const data = await safeJsonParse(res);
-        if (!res.ok) throw new Error(data.error || 'Import failed.');
-
-        input.value = '';
-        msgEl.style.color = '#34d399';
-        msgEl.textContent = data.message || `Imported ${entries.length} day(s) of health data!`;
-        msgEl.style.display = 'block';
-        if (window.triggerDashboardReload) await window.triggerDashboardReload();
-    } catch (err) {
-        msgEl.style.color = '#f87171';
-        msgEl.textContent = err.message || 'Could not import health file.';
-        msgEl.style.display = 'block';
-    } finally {
-        btn.disabled = false;
-        btn.innerHTML = orig;
-    }
-};
-
 window.deleteWeight = async function(id) {
     if (!confirm('Are you sure you want to delete this weight log?')) return;
     try {
@@ -395,7 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const stepsVal = document.getElementById('activity-steps').value;
             const sleepVal = document.getElementById('activity-sleep').value;
             const logDate = document.getElementById('activity-date').value;
-            const source = document.getElementById('activity-source').value;
+            const source = 'Manual Input';
 
             if (stepsVal === '' && sleepVal === '') {
                 alert('Please enter steps, sleep hours, or both.');
@@ -1352,31 +1169,16 @@ document.addEventListener('DOMContentLoaded', () => {
             if (stepsEl) stepsEl.textContent = (todayActivity && todayActivity.steps) ? Number(todayActivity.steps).toLocaleString() : '0';
             if (sleepEl) sleepEl.textContent = (todayActivity && todayActivity.sleep_hours) ? `${Number(todayActivity.sleep_hours).toFixed(1)} hrs` : '0.0 hrs';
 
-            // Update provider pill badges
-            const activeProviders = new Set((data.integrations || []).filter(i => i.status === 'active').map(i => (i.provider || '').toLowerCase()));
-            const pillMap = [
-                ['pill-google-health', p => p.includes('google') || p.includes('health connect'), '<i class="fa-brands fa-google" style="color: #38bdf8;"></i> Google Health'],
-                ['pill-garmin', p => p.includes('garmin'), '<i class="fa-solid fa-stopwatch" style="color: #34d399;"></i> Garmin'],
-                ['pill-apple-health', p => p.includes('apple'), '<i class="fa-brands fa-apple" style="color: #fb7185;"></i> Apple Health']
-            ];
-            for (const [id, matchFn, label] of pillMap) {
-                const btn = document.getElementById(id);
-                if (!btn) continue;
-                const isConnected = Array.from(activeProviders).some(matchFn);
-                btn.innerHTML = isConnected ? `${label} <span style="color:#34d399; font-size:0.75rem;">&#10003;</span>` : label;
-            }
-
             const activityTbody = document.getElementById('activity-history');
             if (activityTbody) {
                 if (activityLogs.length === 0) {
-                    activityTbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 18px;">No steps or sleep logged yet. Log manually above or connect Google Health, Garmin, or Apple Health.</td></tr>';
+                    activityTbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px;">No steps or sleep logged yet.</td></tr>';
                 } else {
                     activityTbody.innerHTML = activityLogs.map(a => `
                         <tr>
                             <td>${a.log_date}</td>
                             <td>${a.steps ? Number(a.steps).toLocaleString() : '0'}</td>
                             <td>${a.sleep_hours ? Number(a.sleep_hours).toFixed(1) + ' hrs' : '0.0 hrs'}</td>
-                            <td>${formatSourceBadge(a.source)}</td>
                             <td style="text-align: right;">
                                 <button onclick="deleteActivity(${a.id})" style="background:none;border:none;color:#ff4d4d;cursor:pointer;" title="Delete"><i class="fa-solid fa-trash"></i></button>
                             </td>
