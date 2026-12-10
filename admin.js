@@ -21,61 +21,8 @@ const DEFAULT_SITE_CONTENT = {
         social_instagram: '#',
         social_discord: '#'
     },
-    videos: [
-        {
-            id: 1,
-            title: 'Placeholder Video Title 1',
-            description: 'A brief description of what this video covers.',
-            video_url: '#',
-            sort_order: 1
-        },
-        {
-            id: 2,
-            title: 'Placeholder Video Title 2',
-            description: 'A brief description of what this video covers.',
-            video_url: '#',
-            sort_order: 2
-        },
-        {
-            id: 3,
-            title: 'Placeholder Video Title 3',
-            description: 'A brief description of what this video covers.',
-            video_url: '#',
-            sort_order: 3
-        }
-    ],
-    blogs: [
-        {
-            id: 1,
-            tag: 'Update',
-            title: 'Placeholder Blog Title 1',
-            excerpt: 'A short excerpt from the blog post giving readers a taste of the content inside.',
-            content:
-                'Welcome to our first update! Use the Site Editor tab to write and publish full articles, workout guides, and nutrition deep dives for your readers.',
-            author: 'FIT IS A MUST Team',
-            created_at: new Date().toISOString()
-        },
-        {
-            id: 2,
-            tag: 'Tutorial',
-            title: 'Placeholder Blog Title 2',
-            excerpt: 'A short excerpt from the blog post giving readers a taste of the content inside.',
-            content:
-                'Consistency in tracking your daily nutrition and macros is the foundation of sustainable progress. Here is how to make the most of your member dashboard and macro goals.',
-            author: 'FIT IS A MUST Team',
-            created_at: new Date().toISOString()
-        },
-        {
-            id: 3,
-            tag: 'News',
-            title: 'Placeholder Blog Title 3',
-            excerpt: 'A short excerpt from the blog post giving readers a taste of the content inside.',
-            content:
-                'Stay tuned for new community challenges, video breakdowns, and exclusive member resources coming soon to FIT IS A MUST.',
-            author: 'FIT IS A MUST Team',
-            created_at: new Date().toISOString()
-        }
-    ]
+    videos: [],
+    blogs: []
 };
 
 let siteContent = JSON.parse(JSON.stringify(DEFAULT_SITE_CONTENT));

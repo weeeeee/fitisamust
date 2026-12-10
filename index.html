@@ -80,89 +80,23 @@
         </div>
     </section>
 
-    <!-- YouTube Videos Section -->
-    <section id="videos" class="content-section">
+    <!-- YouTube Videos Section (hidden until videos are published) -->
+    <section id="videos" class="content-section" style="display: none;">
         <div class="container">
             <h2>Latest Videos</h2>
             <p class="section-subtitle">Watch the latest tutorials and updates directly from YouTube.</p>
             
-            <div class="grid-3" id="videos-grid">
-                <!-- Video 1 -->
-                <div class="card video-card">
-                    <div class="video-placeholder">
-                        <i class="fa-brands fa-youtube"></i>
-                    </div>
-                    <div class="card-body">
-                        <h3>Placeholder Video Title 1</h3>
-                        <p>A brief description of what this video covers.</p>
-                        <a href="#" class="btn btn-outline btn-sm">Watch Now</a>
-                    </div>
-                </div>
-
-                <!-- Video 2 -->
-                <div class="card video-card">
-                    <div class="video-placeholder">
-                        <i class="fa-brands fa-youtube"></i>
-                    </div>
-                    <div class="card-body">
-                        <h3>Placeholder Video Title 2</h3>
-                        <p>A brief description of what this video covers.</p>
-                        <a href="#" class="btn btn-outline btn-sm">Watch Now</a>
-                    </div>
-                </div>
-
-                <!-- Video 3 -->
-                <div class="card video-card">
-                    <div class="video-placeholder">
-                        <i class="fa-brands fa-youtube"></i>
-                    </div>
-                    <div class="card-body">
-                        <h3>Placeholder Video Title 3</h3>
-                        <p>A brief description of what this video covers.</p>
-                        <a href="#" class="btn btn-outline btn-sm">Watch Now</a>
-                    </div>
-                </div>
-            </div>
+            <div class="grid-3" id="videos-grid"></div>
         </div>
     </section>
 
-    <!-- Blog Section -->
-    <section id="blog" class="content-section" style="background: rgba(255,255,255,0.02);">
+    <!-- Blog Section (hidden until blog posts are published) -->
+    <section id="blog" class="content-section" style="background: rgba(255,255,255,0.02); display: none;">
         <div class="container">
             <h2>Recent Blog Posts</h2>
             <p class="section-subtitle">Insights, updates, and deep dives.</p>
             
-            <div class="grid-3" id="blog-grid">
-                <!-- Blog 1 -->
-                <div class="card blog-card">
-                    <div class="card-body">
-                        <span class="tag">Update</span>
-                        <h3>Placeholder Blog Title 1</h3>
-                        <p>A short excerpt from the blog post giving readers a taste of the content inside.</p>
-                        <a href="#" class="read-more">Read Post &rarr;</a>
-                    </div>
-                </div>
-
-                <!-- Blog 2 -->
-                <div class="card blog-card">
-                    <div class="card-body">
-                        <span class="tag">Tutorial</span>
-                        <h3>Placeholder Blog Title 2</h3>
-                        <p>A short excerpt from the blog post giving readers a taste of the content inside.</p>
-                        <a href="#" class="read-more">Read Post &rarr;</a>
-                    </div>
-                </div>
-
-                <!-- Blog 3 -->
-                <div class="card blog-card">
-                    <div class="card-body">
-                        <span class="tag">News</span>
-                        <h3>Placeholder Blog Title 3</h3>
-                        <p>A short excerpt from the blog post giving readers a taste of the content inside.</p>
-                        <a href="#" class="read-more">Read Post &rarr;</a>
-                    </div>
-                </div>
-            </div>
+            <div class="grid-3" id="blog-grid"></div>
         </div>
     </section>
 
@@ -605,9 +539,12 @@
 
             // 2. Videos Section
             if (Array.isArray(data.videos)) {
+                const realVideos = data.videos.filter(v => !/^Placeholder Video Title \d+$/i.test(String(v.title || '').trim()));
+                const videosSection = document.getElementById('videos');
                 const videosGrid = document.getElementById('videos-grid');
+                if (videosSection) videosSection.style.display = realVideos.length > 0 ? 'block' : 'none';
                 if (videosGrid) {
-                    videosGrid.innerHTML = data.videos.map(v => {
+                    videosGrid.innerHTML = realVideos.map(v => {
                         const ytId = extractYouTubeId(v.video_url);
                         const thumbHtml = ytId
                             ? `<div class="video-placeholder" onclick="openVideoPlayerModal('${ytId}', '${escapeHtml(v.title).replace(/'/g, "\\'")}')" style="cursor:pointer; position:relative; background: url('https://img.youtube.com/vi/${ytId}/hqdefault.jpg') center/cover no-repeat;">
@@ -639,19 +576,16 @@
 
             // 3. Blog Posts Section
             if (Array.isArray(data.blogs)) {
-                loadedBlogs = data.blogs;
+                const realBlogs = data.blogs.filter(b => !/^Placeholder Blog Title \d+$/i.test(String(b.title || '').trim()));
+                loadedBlogs = realBlogs;
+                const blogSection = document.getElementById('blog');
                 const blogGrid = document.getElementById('blog-grid');
+                if (blogSection) blogSection.style.display = realBlogs.length > 0 ? 'block' : 'none';
                 if (blogGrid) {
-                    if (data.blogs.length === 0) {
-                        blogGrid.innerHTML = `
-                            <div class="card blog-card" style="grid-column: 1 / -1; text-align: center;">
-                                <div class="card-body">
-                                    <p style="margin: 0; color: var(--text-muted);">No blog posts published yet. Check back soon!</p>
-                                </div>
-                            </div>
-                        `;
+                    if (realBlogs.length === 0) {
+                        blogGrid.innerHTML = '';
                     } else {
-                        blogGrid.innerHTML = data.blogs.map(b => `
+                        blogGrid.innerHTML = realBlogs.map(b => `
                             <div class="card blog-card">
                                 <div class="card-body">
                                     <span class="tag">${escapeHtml(b.tag || 'Update')}</span>
