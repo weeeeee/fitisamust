@@ -806,6 +806,39 @@ async function handleChangeAdminPassword(e) {
     }
 }
 
+async function handleTestEmail(e) {
+    e.preventDefault();
+    const to = document.getElementById('test-email-to').value.trim();
+    const msgEl = document.getElementById('test-email-msg');
+    const btn = document.getElementById('test-email-btn');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending...';
+    msgEl.style.display = 'none';
+
+    try {
+        const res = await fetch(getApiUrl('/api/admin/test-email'), {
+            method: 'POST',
+            headers: getAdminHeaders(),
+            body: JSON.stringify({ to }),
+            cache: 'no-store'
+        });
+        const data = await parseApiResponse(res, 'Failed to send test email.');
+        msgEl.style.display = 'block';
+        msgEl.style.background = 'rgba(16, 185, 129, 0.18)';
+        msgEl.style.color = '#34d399';
+        msgEl.textContent = data.message || `Test email sent to ${to}!`;
+    } catch (err) {
+        msgEl.style.display = 'block';
+        msgEl.style.background = 'rgba(239, 68, 68, 0.18)';
+        msgEl.style.color = '#f87171';
+        msgEl.textContent = err.message || 'Test email failed.';
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    }
+}
+
 // --- eBOOK MANAGER ---
 
 function renderEbookStatus() {

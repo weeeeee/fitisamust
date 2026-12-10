@@ -47,11 +47,51 @@
             <i class="fa-solid fa-circle-check status-icon"></i>
             <h1 class="status-title">Payment Successful!</h1>
             <p class="status-text">Thank you for purchasing The Ultimate Guide. Your payment has been securely processed.</p>
-            <p class="status-text" style="color: var(--accent-light); font-weight: bold;">
-                Please check your email shortly. We've sent your temporary member password and instructions on how to log in.
+            <p class="status-text" id="status-msg" style="color: var(--accent-light); font-weight: bold;">
+                Finalizing your member account...
             </p>
-            <a href="index.html" class="btn btn-primary">Return to Home</a>
+            <div id="credentials-box" style="display: none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 10px; padding: 16px; margin-bottom: 24px; text-align: left;">
+                <div style="color: #34d399; font-weight: 700; margin-bottom: 8px;">Your Member Login Credentials</div>
+                <div style="color: #cbd5e1; font-size: 0.92rem; margin-bottom: 4px;">Email: <strong id="cred-email" style="color: #fff;"></strong></div>
+                <div style="color: #cbd5e1; font-size: 0.92rem;">Temporary Password: <strong id="cred-pass" style="color: #c084fc; letter-spacing: 1px;"></strong></div>
+            </div>
+            <a href="index.html#login" class="btn btn-primary">Go to Member Login</a>
         </div>
     </div>
+    <script>
+        (async function verifySession() {
+            const params = new URLSearchParams(window.location.search);
+            const sessionId = params.get('session_id');
+            const msgEl = document.getElementById('status-msg');
+            if (!sessionId) {
+                msgEl.textContent = "Please check your email shortly. We've sent your temporary member password and instructions on how to log in.";
+                return;
+            }
+            try {
+                const res = await fetch('/api/verify-checkout-session', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sessionId })
+                });
+                const data = await res.json();
+                if (res.ok && data.verified) {
+                    if (data.tempPassword) {
+                        document.getElementById('cred-email').textContent = data.email;
+                        document.getElementById('cred-pass').textContent = data.tempPassword;
+                        document.getElementById('credentials-box').style.display = 'block';
+                        msgEl.textContent = data.emailSent
+                            ? "Your account is ready! We've also emailed your temporary password."
+                            : "Your account is ready! Use the temporary password below to log in.";
+                    } else {
+                        msgEl.textContent = `Your account (${data.email}) is active! Check your email for your temporary password, or use Forgot Password on the login form.`;
+                    }
+                    return;
+                }
+            } catch (err) {
+                console.error('Verify session error:', err);
+            }
+            msgEl.textContent = "Please check your email shortly. We've sent your temporary member password and instructions on how to log in.";
+        })();
+    </script>
 </body>
 </html>
