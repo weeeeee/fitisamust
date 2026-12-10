@@ -343,9 +343,6 @@
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
                     <h3 style="border: none; margin: 0; padding: 0;"><i class="fa-solid fa-heart-pulse" style="color: #ec4899;"></i> Connected Health &amp; Activity (Weight &middot; Steps &middot; Sleep)</h3>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <button type="button" onclick="connectWithTerra()" id="btn-terra-autosync" class="btn btn-primary btn-sm" style="background: linear-gradient(135deg, #38bdf8 0%, #a855f7 100%); border: none;">
-                            <i class="fa-solid fa-rotate"></i> Auto-Sync Setup
-                        </button>
                         <button type="button" onclick="openHealthSetup('Google Fit / Health Connect')" id="pill-google-health" class="btn btn-outline btn-sm" style="border-color: rgba(56, 189, 248, 0.45);">
                             <i class="fa-brands fa-google" style="color: #38bdf8;"></i> Google Health
                         </button>
@@ -381,11 +378,6 @@
                         <button type="button" onclick="document.getElementById('health-setup-drawer').style.display='none'" style="background: none; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer;">&times;</button>
                     </div>
                     <p id="health-setup-instructions" style="color: #cbd5e1; font-size: 0.86rem; line-height: 1.5; margin-bottom: 12px;"></p>
-                    <div style="margin-bottom: 14px;">
-                        <button type="button" onclick="connectWithTerra(activeHealthProvider)" class="btn btn-primary btn-sm" style="background: linear-gradient(135deg, #38bdf8 0%, #a855f7 100%); border: none;">
-                            <i class="fa-solid fa-link"></i> Connect Automatically with Terra
-                        </button>
-                    </div>
                     <div style="margin-bottom: 14px;">
                         <label style="font-size: 0.8rem; color: #94a3b8; display: block; margin-bottom: 4px;">Your Personal Sync Webhook URL (POST JSON)</label>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
